@@ -18,11 +18,12 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 | Hop left / right / back | `←` `→` `↓` or `A` `D` `S` | Swipe |
 | Switch camera (overhead / chase) | `C` | Camera button |
 | Mute | `M` | Speaker button |
+| Pause | `P` or `Esc` (also pauses when you switch tabs) | Switch apps |
 
 - **Roads:** 17 realistic cars, vans and trucks, each at real-world length and speed varying by lane.
 - **Rivers:** you can't swim. Ride the floating logs, and don't drift off the edge of the screen.
 - **Railways:** when the signal lights flash, a freight train is coming.
-- **Don't stall:** if you wait too long, an eagle takes you.
+- **Don't stall:** if you wait too long, an eagle takes you. Its shadow circles in and the screen edges glow red first.
 - **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
 Your best score is saved in the browser.

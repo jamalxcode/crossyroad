@@ -71,6 +71,18 @@
   .stat b{display:block;font:900 italic 40px/1.05 var(--display);margin-top:4px}
   .stat.newbest{border-color:var(--amber)}.stat.newbest b{color:var(--amber)}
   #retry{margin-top:30px}
+  /* danger cues */
+  #danger{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 120px 30px rgba(255,40,30,.75)}
+  .edge{position:fixed;top:0;bottom:0;width:22vw;pointer-events:none;opacity:0}
+  #edgeL{left:0;background:linear-gradient(90deg,rgba(255,40,30,.7),transparent)}
+  #edgeR{right:0;background:linear-gradient(270deg,rgba(255,40,30,.7),transparent)}
+  #tip{position:fixed;left:50%;bottom:max(64px,calc(env(safe-area-inset-bottom) + 64px));transform:translate(-50%,20px);opacity:0;
+       max-width:min(520px,86vw);padding:12px 18px;border-radius:14px;font:600 14px/1.45 var(--text);text-align:center;pointer-events:none;
+       transition:opacity .35s,transform .35s}
+  #tip.show{opacity:1;transform:translate(-50%,0)}
+  #tip b{color:var(--amber)}
+  #paused{flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+  #paused h2{margin:0;font:900 italic 64px var(--display);letter-spacing:-.03em;text-transform:uppercase}
   .pop{position:fixed;left:50%;top:26%;z-index:6;font:900 italic 30px var(--display);letter-spacing:-.02em;color:var(--amber);
        text-shadow:0 3px 14px rgba(0,0,0,.55);pointer-events:none;white-space:nowrap;animation:popup .95s ease-out forwards}
   @keyframes popup{0%{opacity:0;transform:translate(-50%,12px) scale(.6)}15%{opacity:1;transform:translate(-50%,0) scale(1.12)}
@@ -110,6 +122,9 @@
   </div>
   <div id="loadbar"><i></i></div>
 </div></div>
+<div id="danger"></div><div id="edgeL" class="edge"></div><div id="edgeR" class="edge"></div>
+<div id="tip" class="glass"></div>
+<div id="paused" class="ui hide"><h2>Paused</h2><button class="cta" id="resume">Resume</button></div>
 <div id="over" class="ui hide">
   <div id="wasted">Wasted</div>
   <div id="cause"></div>
@@ -732,6 +747,7 @@ function buildRow(row) {
       if (!kind) continue;
       const p = makeProp(kind); if (!p) continue;
       p.position.set(x, 0, rnd(-0.6, 0.6)); g.add(p);
+      if (kind === "tree") (row.tall || (row.tall = [])).push(p);
     }
   } else if (t === "rail") {
     for (const z of [-0.48, 0.48]) add(g, bx(GW, 0.14, 0.12), mat.steel, 0, 0.13, z);
@@ -776,7 +792,7 @@ function reset() {
   cause = ""; parts = []; shake = 0; cam = -2.4;
   getRow(0);
   P = { x: 4, row: 0, fx: 4, fr: 0, tx: 4, tr: 0, t: 1, hop: false, q: null, alive: true, yaw: 0, yawT: 0, y: 0 };
-  chick.scale.set(1, 1, 1); chick.visible = true; chick.rotation.z = 0;
+  chick.scale.set(1, 1, 1); chick.visible = true; chick.rotation.z = 0; eagleWarned = false;
   if (mixer) { mixer.stopAllAction(); curAct = null; playAnim("Idle1"); }
   camX = 0;
   $("score").textContent = "0";
@@ -790,7 +806,7 @@ function startGame() {
 }
 let ready = false;
 function hop(dx, dr) {
-  if (!ready) return;
+  if (!ready || paused) return;
   startGame();
   if (state !== "play" || !P.alive) return;
   if (P.hop) { P.q = [dx, dr]; return; }
@@ -808,9 +824,19 @@ function hop(dx, dr) {
   streak = now - lastHop < 0.45 ? streak + 1 : 0; lastHop = now;
   sfx.hop(streak, dr);
 }
+let paused = false;
+function setPaused(v) {
+  if (v && state !== "play") return;
+  paused = v; $("paused").classList.toggle("hide", !v);
+  if (actx) { if (v) actx.suspend(); else actx.resume(); }
+  last = performance.now();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
 function retry() { if (state === "over" && deadT > 0.9) { reset(); state = "play"; $("over").classList.add("hide"); } }
 addEventListener("keydown", e => {
   const k = e.key;
+  if (paused) { if (k === " " || k === "Enter" || k === "Escape" || k === "p" || k === "P") setPaused(false); e.preventDefault(); return; }
+  if ((k === "Escape" || k === "p" || k === "P") && state === "play") { setPaused(true); return; }
   if (k === "m" || k === "M") { toggleMute(); return; }
   if (k === "c" || k === "C") { toggleCam(); return; }
   if (state === "over") { if (k === " " || k === "Enter" || k.startsWith("Arrow")) retry(); return; }
@@ -821,7 +847,7 @@ addEventListener("keydown", e => {
 const ICON_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>', ICON_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>';
 function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.9; $("muteBtn").innerHTML = muted ? ICON_OFF : ICON_ON; $("muteBtn").classList.toggle("off", muted); }
 function toggleCam() { camMode = (camMode + 1) % 2; try { localStorage.setItem("chickenCam", camMode); } catch (e) {} }
-for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startMsg", () => hop(0, 1)], ["retry", retry]]) {
+for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startMsg", () => hop(0, 1)], ["retry", retry], ["resume", () => setPaused(false)]]) {
   const el = $(id);
   el.addEventListener("pointerdown", e => e.stopPropagation());
   el.addEventListener("pointerup", e => { e.stopPropagation(); fn(); });
@@ -830,6 +856,7 @@ let sx = 0, sy = 0, down = false;
 addEventListener("pointerdown", e => { down = true; sx = e.clientX; sy = e.clientY; });
 addEventListener("pointerup", e => {
   if (!down) return; down = false;
+  if (paused) return setPaused(false);
   const dx = e.clientX - sx, dy = e.clientY - sy;
   if (state === "over") return retry();
   if (Math.hypot(dx, dy) < 24) return hop(0, 1);
@@ -838,6 +865,20 @@ addEventListener("pointerup", e => {
 addEventListener("touchmove", e => e.preventDefault(), { passive: false });
 
 // ================= game logic =================
+let tipsSeen = {};
+try { tipsSeen = JSON.parse(localStorage.getItem("chickenTips") || "{}"); } catch (e) {}
+let tipT = 0;
+const TIPS = {
+  road: "Cars won't stop. Leave a lane <b>just before</b> one arrives for a <b>close call</b> bonus.",
+  river: "You can't swim. Hop onto the <b>logs</b>, and don't ride one off the edge.",
+  rail: "Red lights flashing? A <b>train</b> is coming. Dodge it for <b>+3</b>.",
+  eagle: "Keep moving! Stall too long and the <b>eagle</b> comes for you.",
+};
+function tip(key) {
+  if (tipsSeen[key] || state !== "play") return;
+  tipsSeen[key] = 1; try { localStorage.setItem("chickenTips", JSON.stringify(tipsSeen)); } catch (e) {}
+  const el = $("tip"); el.innerHTML = TIPS[key]; el.classList.add("show"); tipT = 4.5;
+}
 function setScore() {
   score = maxRow + bonus; const el = $("score"); el.textContent = score;
   el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
@@ -884,6 +925,19 @@ function die(c) {
   $("deathTint").style.opacity = 1;
 }
 const fx = [];
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.68, 40).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: LIN(0xffb627), transparent: true, opacity: 0.6, depthWrite: false }));
+ring.renderOrder = 2; scene.add(ring);
+const eagleTex = canvasTex((g, s) => {                       // soft bird silhouette for the eagle's shadow
+  g.clearRect(0, 0, s, s); g.filter = "blur(6px)"; g.fillStyle = "#000"; g.beginPath();
+  g.moveTo(s * 0.5, s * 0.36); g.quadraticCurveTo(s * 0.3, s * 0.28, s * 0.04, s * 0.42); g.quadraticCurveTo(s * 0.3, s * 0.44, s * 0.42, s * 0.56);
+  g.lineTo(s * 0.44, s * 0.78); g.lineTo(s * 0.5, s * 0.72); g.lineTo(s * 0.56, s * 0.78); g.lineTo(s * 0.58, s * 0.56);
+  g.quadraticCurveTo(s * 0.7, s * 0.44, s * 0.96, s * 0.42); g.quadraticCurveTo(s * 0.7, s * 0.28, s * 0.5, s * 0.36); g.fill();
+}, 1, 1, 256);
+const eagle = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: eagleTex, transparent: true, opacity: 0, depthWrite: false }));
+eagle.renderOrder = 3; scene.add(eagle);
+let eagleWarned = false;
 const DUST = { grass: 0xb9c48a, road: 0xb8b2a6, rail: 0xa89c88 };
 function dust(pos, surface) {
   for (let i = 0; i < 7; i++) {
@@ -1014,6 +1068,9 @@ function update(dt, time) {
         if (vx + HEN_L < tr.x + tr.w - 0.3 && vx + HEN_R > tr.x + 0.3) die("train");
       }
       idle += dt;
+      const ahead = getRow(P.row + 1).type;
+      if (TIPS[ahead]) tip(ahead);
+      if (idle > 5 && started) tip("eagle");
       if (idle > 10 && started) die("eagle");
     }
     const auto = started ? 0.2 + Math.min(score * 0.003, 0.4) : 0;
@@ -1021,6 +1078,7 @@ function update(dt, time) {
     cam = Math.max(cam + auto * dt, cam + (prow - 2.4 - cam) * Math.min(1, dt * 5));
     if (prow < cam + 0.9 && P.alive) die("eagle");
   }
+  if (tipT > 0 && (tipT -= dt) <= 0) $("tip").classList.remove("show");
   if (state === "over") {
     deadT += dt;
     if (deadT > 0.9 && $("over").classList.contains("hide")) {
@@ -1066,6 +1124,28 @@ function update(dt, time) {
     else if (cause === "drown") { chick.position.y = by - Math.min(deadT * 2, 1.5); }
     else if (cause === "eagle") { chick.position.y = by + deadT * deadT * 14; chick.rotation.z = Math.sin(deadT * 20) * 0.3; }
   }
+  // marker ring under the hen (overhead view only), danger cues
+  ring.visible = P.alive && state === "play" && camMode === 0;
+  ring.position.set(chick.position.x, (P.hop ? lerp(baseY(fromRow), baseY(toRow), P.t) : by) + 0.03, chick.position.z);
+  ring.scale.setScalar(1 + Math.sin(time * 4) * 0.05);
+  let danger = 0, edge = 0;
+  if (state === "play" && P.alive && started) {
+    danger = Math.max(clamp((idle - 7) / 3, 0, 1), clamp((cam + 2.1 - prow) / 1.2, 0, 1));
+    if (toRow.type === "river" && !P.hop) edge = P.x < 1 ? -clamp((1 - P.x) / 1.6, 0, 1) : P.x > COLS - 2 ? clamp((P.x - (COLS - 2)) / 1.6, 0, 1) : 0;
+  }
+  if (danger > 0.05 && !eagleWarned) { eagleWarned = true; sfx.screech(); }
+  if (danger === 0) eagleWarned = false;
+  const pulse = 0.6 + 0.4 * Math.sin(time * 10);
+  $("danger").style.opacity = (danger * pulse).toFixed(2);
+  $("edgeL").style.opacity = (Math.max(0, -edge) * pulse).toFixed(2);
+  $("edgeR").style.opacity = (Math.max(0, edge) * pulse).toFixed(2);
+  const eag = !P.alive && cause === "eagle" ? 1 : danger;           // eagle's shadow circles in, tighter as danger rises
+  eagle.material.opacity = eag * 0.45;
+  if (eag > 0) {
+    const rad = (1 - eag) * 7 + 0.3, ang = time * (1.5 + eag * 2);
+    eagle.position.set(chick.position.x + Math.cos(ang) * rad, 0.06, chick.position.z + Math.sin(ang) * rad);
+    eagle.rotation.y = -ang; eagle.scale.setScalar(1.6 - eag * 0.6);
+  }
   // particles
   for (const p of parts) {
     p.v.y -= 14 * dt; p.m.position.addScaledVector(p.v, dt);
@@ -1105,6 +1185,23 @@ function update(dt, time) {
 }
 
 let camX = 0;
+const meadowTall = [];
+// hide trees that stand between the camera and the hen
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3(), _ab = new THREE.Vector3();
+function clearView() {
+  _a.copy(camera.position); _b.copy(chick.position); _b.y += 0.6; _ab.subVectors(_b, _a);
+  const len2 = _ab.lengthSq();
+  const test = (p, ox, oz) => {
+    _p.set(p.position.x + ox, 2.2, p.position.z + oz);
+    const t = clamp(_p.clone().sub(_a).dot(_ab) / len2, 0, 1);
+    const d = _p.distanceTo(_a.clone().addScaledVector(_ab, t));
+    p.visible = !(t > 0.05 && t < 0.97 && d < 2.6 && state !== "title");
+  };
+  for (const p of meadowTall) test(p, 0, 0);
+  for (let r = lowRow; r <= Math.floor(cam) + 6; r++) {
+    const row = rows[r]; if (row && row.tall) for (const p of row.tall) test(p, 0, row.g.position.z);
+  }
+}
 // static meadow behind the start line
 function buildMeadow() {
   const g = new THREE.Group(); scene.add(g);
@@ -1117,7 +1214,7 @@ function buildMeadow() {
     const x = rnd(-40, 40), z = rnd(T, 30);
     if (Math.abs(x) < 4 && z < 9) continue;
     const pr = makeProp(Math.random() < 0.55 ? "tree" : pick(["shrub", "fern", "rock"]));
-    if (pr) { pr.position.set(x, 0, z); g.add(pr); }
+    if (pr) { pr.position.set(x, 0, z); g.add(pr); meadowTall.push(pr); }
   }
 }
 if (best) $("titleBest").innerHTML = `Best <b>${best}</b>`;
@@ -1129,8 +1226,9 @@ function frame(now) {
   frameEma += (raw - frameEma) * 0.05; perfT += raw;
   if (perfT > 2) { perfT = 0; if (frameEma > 1 / 45 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); } }
   if (slowmo > 0) slowmo -= raw;
-  const dt = raw * (slowmo > 0 ? 0.4 : 1);
+  const dt = paused ? 0 : raw * (slowmo > 0 ? 0.4 : 1);
   update(dt, now / 1000);
+  clearView();
   updateFx(raw);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -1143,7 +1241,10 @@ loadModels().then(() => {
   $("loadbar").classList.add("hide");
   requestAnimationFrame(frame);
 });
-window.__game = { get state() { return state; }, get score() { return score; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; } };
+window.__game = { get state() { return state; }, get score() { return score; }, get paused() { return paused; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; },
+  // test hook: advance the simulation by `sec` seconds at 60 fps (rAF is throttled in background tabs)
+  tick(sec) { let t = performance.now() / 1000; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, t); updateFx(1 / 60); } clearView(); renderer.render(scene, camera); },
+  resume: () => setPaused(false), get P() { return P; } };
 })();
 </script>
 </body>
