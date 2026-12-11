@@ -25,6 +25,7 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 - **Railways:** when the signal lights flash, a freight train is coming.
 - **Don't stall:** if you wait too long, an eagle takes you. Its shadow circles in and the screen edges glow red first.
 - **Coins:** gold coins sit on the grass, ride on logs, and wait in traffic lanes and on the tracks. The risky spots hold big 5-coin pieces. Your coin total is kept between runs.
+- **Zones:** the world changes every 50 rows: Green Meadows, then Autumn Woods (falling leaves), Frozen North (snow, icy rivers), Dusk City (street lights, headlights, fireflies), then round again.
 - **Hens:** spend coins on new looks from the strip on the title screen. Tap a hen to preview it on the stage.
 
   | Hen | Coins | Look |
