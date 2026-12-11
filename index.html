@@ -71,6 +71,12 @@
   .stat b{display:block;font:900 italic 40px/1.05 var(--display);margin-top:4px}
   .stat.newbest{border-color:var(--amber)}.stat.newbest b{color:var(--amber)}
   #retry{margin-top:30px}
+  .pop{position:fixed;left:50%;top:26%;z-index:6;font:900 italic 30px var(--display);letter-spacing:-.02em;color:var(--amber);
+       text-shadow:0 3px 14px rgba(0,0,0,.55);pointer-events:none;white-space:nowrap;animation:popup .95s ease-out forwards}
+  @keyframes popup{0%{opacity:0;transform:translate(-50%,12px) scale(.6)}15%{opacity:1;transform:translate(-50%,0) scale(1.12)}
+                   30%{transform:translate(-50%,-4px) scale(1)}100%{opacity:0;transform:translate(-50%,-46px) scale(1)}}
+  #score.bump{animation:bump .25s ease-out}@keyframes bump{40%{transform:scale(1.25)}}
+  #score{transform-origin:left center}
   @media (max-width:640px){
     #title{padding:0 22px 12vh}.tag{font-size:15px}.keys .desk{display:none}
     #hint{display:none}
@@ -124,10 +130,13 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const $ = id => document.getElementById(id);
 
 // ================= renderer / scene =================
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+// phones / small screens get a lighter renderer; everyone gets adaptive resolution (see frame())
+const MOBILE = matchMedia("(pointer: coarse)").matches || Math.min(innerWidth, innerHeight) < 600;
+const renderer = new THREE.WebGLRenderer({ antialias: !MOBILE, powerPreference: "high-performance" });
+let pixelRatio = Math.min(devicePixelRatio || 1, MOBILE ? 1.5 : 2);
+renderer.setPixelRatio(pixelRatio);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -156,7 +165,7 @@ const hemi = new THREE.HemisphereLight(LIN(0xc4d8ff), LIN(0x5b5040), 0.35);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(LIN(0xfff1dc), 1.9);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 100 });
 sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -533,24 +542,86 @@ function makeVehicle(o) {
   return m;
 }
 
-// ================= audio =================
-let actx = null, muted = false;
-function beep(f, d, type = "square", vol = 0.05, slide = 0) {
+// ================= audio (all synthesised: no sound files to download) =================
+let actx = null, muted = false, master = null, noiseBuf = null, bed = null, rumble = null;
+function ac() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = actx.createDynamicsCompressor(); comp.connect(actx.destination);
+    master = actx.createGain(); master.gain.value = muted ? 0 : 0.9; master.connect(comp);
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0); let b0 = 0;
+    for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.97 * b0 + 0.03 * w; d[i] = w * 0.5 + b0 * 3; }  // white + a little brown
+    const loop = (f, q) => {                                     // continuous filtered noise with its own gain
+      const src = actx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      const lp = actx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = f; lp.Q.value = q;
+      const g = actx.createGain(); g.gain.value = 0; src.connect(lp); lp.connect(g); g.connect(master); src.start();
+      return g;
+    };
+    bed = loop(650, 0.4);       // distant traffic
+    rumble = loop(140, 0.8);    // passing train
+  }
+  if (actx.state === "suspended") actx.resume();
+  return actx;
+}
+function outNode(pan, lp) {
+  const g = actx.createGain(); let head = g, tail = g;
+  if (lp) { const f = actx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = lp; tail.connect(f); tail = f; }
+  if (actx.createStereoPanner && pan) { const pn = actx.createStereoPanner(); pn.pan.value = clamp(pan, -1, 1); tail.connect(pn); tail = pn; }
+  tail.connect(master); return head;
+}
+function env(g, t, vol, attack, hold, d) {
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.0002), t + attack);
+  g.gain.setValueAtTime(Math.max(vol, 0.0002), t + attack + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + attack + hold + d);
+}
+function tone(f, d, { type = "sine", vol = 0.08, slide = 0, pan = 0, attack = 0.004, hold = 0, lp = 0, delay = 0 } = {}) {
   if (muted) return;
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, actx.currentTime);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), actx.currentTime + d);
-    g.gain.setValueAtTime(vol, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d);
-    o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + d);
+    ac(); const t = actx.currentTime + delay, o = actx.createOscillator(), g = outNode(pan, lp);
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + attack + hold + d);
+    env(g, t, vol, attack, hold, d); o.connect(g); o.start(t); o.stop(t + attack + hold + d + 0.05);
   } catch (e) {}
+}
+function noise(d, { vol = 0.1, f = 1000, f2 = 0, q = 1, type = "bandpass", pan = 0, attack = 0.005, delay = 0 } = {}) {
+  if (muted) return;
+  try {
+    ac(); const t = actx.currentTime + delay, src = actx.createBufferSource(); src.buffer = noiseBuf;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const flt = actx.createBiquadFilter(); flt.type = type; flt.Q.value = q; flt.frequency.setValueAtTime(f, t);
+    if (f2) flt.frequency.exponentialRampToValueAtTime(f2, t + attack + d);
+    const g = outNode(pan); env(g, t, vol, attack, 0, d);
+    src.connect(flt); flt.connect(g); src.start(t, Math.random()); src.stop(t + attack + d + 0.05);
+  } catch (e) {}
+}
+const beep = (f, d, type = "square", vol = 0.05, slide = 0) => tone(f, d, { type, vol, slide });
+const sfx = {
+  hop(n, dr) { const f = (dr < 0 ? 300 : 420) * Math.pow(2, Math.min(n, 12) / 12);
+    tone(f, 0.08, { type: "triangle", vol: 0.09, slide: f * 0.6 }); tone(f * 2, 0.04, { vol: 0.025 }); },
+  land(surface) { noise(0.05, { vol: surface === "log" ? 0.08 : 0.06, f: surface === "log" ? 380 : surface === "rail" ? 2600 : 1400, q: 0.9 }); },
+  bump() { tone(140, 0.07, { type: "square", vol: 0.04, lp: 900 }); },
+  cluck() { tone(720, 0.05, { type: "square", vol: 0.035, slide: -260, lp: 2200 }); tone(620, 0.06, { type: "square", vol: 0.03, slide: -240, lp: 2200, delay: 0.09 }); },
+  whoosh(pan, vol) { noise(0.32, { vol: 0.16 * vol, f: 500, f2: 1800, q: 0.6, pan, attack: 0.14 }); },
+  honk(pan, vol, truck) { for (const f of truck ? [196, 247] : [370, 466]) tone(f, 0.12, { type: "square", vol: 0.03 * vol, pan, attack: 0.01, hold: 0.22, lp: truck ? 1100 : 1800 }); },
+  nearMiss() { noise(0.4, { vol: 0.2, f: 2800, f2: 500, q: 0.5, attack: 0.03 }); tone(988, 0.14, { vol: 0.05, delay: 0.05 }); tone(1319, 0.2, { vol: 0.045, delay: 0.12 }); },
+  bell(pan) { tone(1280, 0.3, { vol: 0.045, pan }); tone(1920, 0.18, { vol: 0.015, pan }); },
+  trainHorn(vol, pan) { for (const f of [277, 349, 415]) tone(f, 0.5, { type: "sawtooth", vol: 0.035 * vol, pan, attack: 0.08, hold: 0.9, lp: 1500 }); },
+  squash() { tone(120, 0.3, { vol: 0.3, slide: -80 }); noise(0.2, { vol: 0.25, f: 450, q: 0.6 }); },
+  splash(big) { noise(big ? 0.8 : 0.22, { vol: big ? 0.35 : 0.07, f: 2200, f2: 260, q: 0.5, type: "lowpass" }); },
+  screech() { tone(1900, 0.55, { type: "sawtooth", vol: 0.05, slide: -1000, lp: 3200 }); tone(2400, 0.4, { type: "sawtooth", vol: 0.025, slide: -1200, lp: 3200, delay: 0.08 }); },
+};
+function setBed(target, train) {
+  if (!actx || !bed) return;
+  const t = actx.currentTime;
+  bed.gain.setTargetAtTime(muted ? 0 : target, t, 0.3);
+  rumble.gain.setTargetAtTime(muted ? 0 : train, t, 0.15);
 }
 
 // ================= world =================
 const CAR_COLORS = [0xc0392b, 0x2a6fdb, 0xe6b422, 0x6c3fa0, 0xd9731a, 0xeeeeee, 0x1f9d7a, 0x222428, 0x8a8f96];
 let rows, lastType, run, score, best = 0, state = "title", cam, P, started, idle, deadT, cause, parts, shake, camMode = 0;
+let maxRow = 0, bonus = 0, slowmo = 0, kick = 0, streak = 0, lastHop = 0, plan = [], prevHaz = null, prevGrassFree = null, honkCd = 0;
+try { camMode = +localStorage.getItem("chickenCam") || 0; } catch (e) {}
 let lowRow = 0;
 try { best = +localStorage.getItem("chickenBest3d") || 0; } catch (e) {}
 const chick = makeChicken(); chick.traverse(o => { if (o.isMesh) o.castShadow = true; });
@@ -558,47 +629,69 @@ scene.add(chick);
 
 const tileX = tx => (tx - COLS / 2) * T; // tile coordinate -> world x
 
+// Rows come in designed chunks: a hazard group (1-5 lanes of road, 1-3 of river, or 1-2 tracks) then usually some
+// grass to breathe. Difficulty ramps with distance. Grass obstacles always leave a way through.
+const difficulty = r => clamp((r - 4) / 160, 0, 1);
+function planChunk(r) {
+  const d = difficulty(r), x = Math.random();
+  let kind = x < 0.46 ? "road" : x < 0.74 ? "river" : "rail";
+  if (kind === prevHaz && Math.random() < 0.6) kind = kind === "road" ? "river" : "road";
+  const n = kind === "road" ? 1 + Math.floor(Math.random() * (2 + d * 3.2))
+          : kind === "river" ? 1 + Math.floor(Math.random() * (1.7 + d * 1.6))
+          : (Math.random() < 0.2 + d * 0.35 ? 2 : 1);
+  for (let i = 0; i < n; i++) plan.push(kind);
+  prevHaz = kind;
+  const rest = Math.random() < 0.9 - d * 0.5 ? (Math.random() < 0.35 - d * 0.25 ? 2 : 1) : 0;
+  for (let i = 0; i < rest; i++) plan.push("grass");
+}
 function genRow(r) {
-  let type;
-  if (r < 4) type = "grass";
-  else {
-    const x = Math.random();
-    type = x < 0.28 ? "grass" : x < 0.66 ? "road" : x < 0.86 ? "river" : "rail";
-    const max = { grass: 2, road: 4, river: 3, rail: 2 };
-    if (type === lastType && run >= max[type]) type = "grass";
-    if (type === "grass" && lastType === "grass" && run >= 2) type = pick(["road", "river"]);
-  }
+  let type = "grass";
+  if (r >= 4) { if (!plan.length) planChunk(r); type = plan.shift(); }
+  const d = difficulty(r);
   run = type === lastType ? run + 1 : 1; lastType = type;
   const row = { type, r, objs: [], trees: [] };
   if (type === "grass") {
-    const used = new Set(), n = r < 2 ? 0 : Math.floor(rnd(1, 5));
-    for (let i = 0; i < n; i++) {
-      const c = Math.floor(rnd(0, COLS));
-      if (r < 4 && c >= 3 && c <= 5) continue;
-      used.add(c);
+    const blocked = new Set();
+    if (r >= 2) {
+      const n = Math.floor(rnd(0, (r < 8 ? 2.5 : 2.5 + d * 2.5) + 1));
+      for (let i = 0; i < n; i++) {
+        const c = Math.floor(rnd(0, COLS));
+        if (r < 4 && c >= 3 && c <= 5) continue;
+        blocked.add(c);
+      }
+      // keep >= 3 open columns, and >= 2 shared with the grass row below so you can never be walled in
+      while (COLS - blocked.size < 3) blocked.delete([...blocked][0]);
+      if (prevGrassFree) {
+        const shared = () => [...prevGrassFree].filter(c => !blocked.has(c)).length;
+        while (shared() < 2) blocked.delete([...blocked].find(c => prevGrassFree.has(c)));
+      }
     }
-    row.trees = [...used];
-  } else if (type === "road" || type === "river") {
+    row.trees = [...blocked];
+    prevGrassFree = new Set([...Array(COLS).keys()].filter(c => !blocked.has(c)));
+  } else {
+    if (type !== "rail") prevGrassFree = null;
+  }
+  if (type === "road" || type === "river") {
     const prev = rows[r - 1];
     row.dir = Math.random() < 0.5 ? 1 : -1;
-    if (type === "river" && prev && prev.type === "river") row.dir = -prev.dir;
-    const lvl = Math.min(score * 0.025, 1.8);
-    row.speed = type === "road" ? rnd(1.5, 3.0) + lvl : rnd(0.9, 1.9);
-    let cur = -M;
+    if (prev && prev.type === type) row.dir = -prev.dir;                     // alternate neighbouring lanes
+    row.speed = type === "road" ? rnd(1.4, 2.6) + d * 2.0 : rnd(0.9, 1.6) + d * 0.7;
+    if (type === "road" && prev && prev.type === "road" && Math.abs(prev.speed - row.speed) < 0.4) row.speed += 0.6;
+    let cur = -M + rnd(0, 3);
     while (cur < COLS + M) {
       let w, kind, color;
       if (type === "road") {
-        const big = Math.random() < 0.22;
+        const big = Math.random() < 0.14 + d * 0.14;
         kind = pick(big ? TRUCKS : CARS);
         w = CAR_MODELS[kind] ? CAR_MODELS[kind].len / T : (big ? 2.6 : 1.25); color = pick(CAR_COLORS);
-      } else { kind = "log"; w = pick([2, 2.5, 3]); }
+      } else { kind = "log"; w = pick(d < 0.5 ? [2, 2.5, 3] : [1.5, 2, 2.5]); }
       row.objs.push({ x: cur, w, kind, color });
-      cur += w + (type === "road" ? rnd(2.8, 6.5) : rnd(1.1, 2.3));
+      cur += w + (type === "road" ? rnd(3.2 - d * 0.7, 6.5 - d * 1.4) : rnd(1.0, 2.0 + d * 0.8));
     }
     row.L = cur + M;
-  } else {
+  } else if (type === "rail") {
     row.dir = Math.random() < 0.5 ? 1 : -1;
-    row.train = { x: -99, w: 14, state: "wait", timer: rnd(1, 3.5), speed: 28 };
+    row.train = { x: -99, w: 14, state: "wait", timer: rnd(1.5, 4.5 - d * 1.5), speed: 28 };
   }
   buildRow(row);
   return row;
@@ -633,7 +726,7 @@ function buildRow(row) {
       const edge = c === -1 || c === COLS, far = c < -3 || c > COLS + 2, x = tileX(c + 0.5) + rnd(-0.5, 0.5);
       const roll = Math.random();
       let kind = null;
-      if (roll < (edge ? 0.3 : far ? 0.22 : 0.12)) kind = "tree";
+      if (roll < (edge ? 0.3 : far ? 0.22 : 0.12) * (MOBILE ? 0.45 : 1)) kind = "tree";
       else if (roll < 0.45) kind = pick(["shrub", "fern", "fern", "rock"]);
       if (edge && prevRoad && Math.random() < 0.25) kind = "hydrant";
       if (!kind) continue;
@@ -679,6 +772,7 @@ function reset() {
   if (rows) for (const row of rows) if (row.g && row.g.parent) scene.remove(row.g);
   for (const p of parts || []) scene.remove(p.m);
   rows = []; lastType = null; run = 0; score = 0; started = false; idle = 0; deadT = 0; lowRow = 0;
+  maxRow = 0; bonus = 0; slowmo = 0; kick = 0; streak = 0; plan = []; prevHaz = null; prevGrassFree = null;
   cause = ""; parts = []; shake = 0; cam = -2.4;
   getRow(0);
   P = { x: 4, row: 0, fx: 4, fr: 0, tx: 4, tr: 0, t: 1, hop: false, q: null, alive: true, yaw: 0, yawT: 0, y: 0 };
@@ -704,12 +798,15 @@ function hop(dx, dr) {
   P.yawT = dx < 0 ? Math.PI / 2 : dx > 0 ? -Math.PI / 2 : dr < 0 ? Math.PI : 0;
   if (tr < 0) return;
   const target = getRow(tr);
-  if (target.type === "grass" && target.trees.includes(tx)) { beep(120, 0.06, "square", 0.04); return; }
+  if (target.type === "grass" && target.trees.includes(tx)) { sfx.bump(); P.land = 0.1; return; }
   if (dr === 0 && tx === Math.round(P.x)) return;
+  if (dr !== 0) checkEscape(getRow(P.row), P.x);
   P.fx = P.x; P.fr = P.row; P.tx = tx; P.tr = tr; P.t = 0; P.hop = true; P.walk = 0.35;
   idle = 0;
   if (dr > 0) started = true;
-  beep(dr > 0 ? 520 : 380, 0.08, "square", 0.04, 220);
+  const now = performance.now() / 1000;
+  streak = now - lastHop < 0.45 ? streak + 1 : 0; lastHop = now;
+  sfx.hop(streak, dr);
 }
 function retry() { if (state === "over" && deadT > 0.9) { reset(); state = "play"; $("over").classList.add("hide"); } }
 addEventListener("keydown", e => {
@@ -722,8 +819,8 @@ addEventListener("keydown", e => {
   if (m) { e.preventDefault(); hop(m[0], m[1]); }
 });
 const ICON_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>', ICON_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>';
-function toggleMute() { muted = !muted; $("muteBtn").innerHTML = muted ? ICON_OFF : ICON_ON; $("muteBtn").classList.toggle("off", muted); }
-function toggleCam() { camMode = (camMode + 1) % 2; }
+function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.9; $("muteBtn").innerHTML = muted ? ICON_OFF : ICON_ON; $("muteBtn").classList.toggle("off", muted); }
+function toggleCam() { camMode = (camMode + 1) % 2; try { localStorage.setItem("chickenCam", camMode); } catch (e) {} }
 for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startMsg", () => hop(0, 1)], ["retry", retry]]) {
   const el = $(id);
   el.addEventListener("pointerdown", e => e.stopPropagation());
@@ -741,6 +838,34 @@ addEventListener("pointerup", e => {
 addEventListener("touchmove", e => e.preventDefault(), { passive: false });
 
 // ================= game logic =================
+function setScore() {
+  score = maxRow + bonus; const el = $("score"); el.textContent = score;
+  el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
+}
+function popup(text) {
+  const el = document.createElement("div"); el.className = "pop"; el.textContent = text;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1000);
+}
+function award(text, pts) { bonus += pts; setScore(); popup(`${text} +${pts}`); slowmo = 0.22; sfx.nearMiss(); }
+// hitboxes: hen occupies [x+0.24, x+0.76]; vehicles lose 7.5% at each end so a clipped bumper isn't a death
+const HEN_L = 0.24, HEN_R = 0.76;
+const carSpan = o => { const i = Math.min(0.28, o.w * 0.075); return [o.x + i, o.x + o.w - i]; };
+// "close call": leaving a lane just before something arrives
+function checkEscape(row, x) {
+  if (!row || !P.alive) return;
+  const a = x + HEN_L, b = x + HEN_R;
+  if (row.type === "road") {
+    for (const o of row.objs) {
+      const [lo, hi] = carSpan(o);
+      const gap = row.dir > 0 ? a - hi : lo - b;                              // distance of an approaching car's nose
+      if (gap > -0.05 && gap < 0.55) { award("CLOSE CALL", 1); return; }
+    }
+  } else if (row.type === "rail") {
+    const tr = row.train; if (tr.state !== "pass") return;
+    const gap = row.dir > 0 ? a - (tr.x + tr.w) : tr.x - b;
+    if (gap > -0.05 && gap < 3) award("TRAIN DODGE", 3);
+  }
+}
 function spawnParts(pos, color, n, size, up) {
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(bx(size, size * 0.4, size * 1.4), STD({ color, roughness: 0.8, transparent: true }));
@@ -753,9 +878,28 @@ function die(c) {
   P.alive = false; cause = c; state = "over"; deadT = 0; shake = 0.35;
   if (score > best) { best = score; try { localStorage.setItem("chickenBest3d", best); } catch (e) {} }
   const pos = chick.position.clone(); pos.y += 0.6;
-  if (c === "drown") { spawnParts(pos, 0xbfe4ff, 22, 0.12, 6); beep(300, 0.45, "sawtooth", 0.06, -200); }
-  else { spawnParts(pos, 0xffffff, 18, 0.14, 5); spawnParts(pos, 0xd42a20, 4, 0.1, 4); beep(160, 0.45, "sawtooth", 0.07, -100); }
+  if (c === "drown") { spawnParts(pos, 0xbfe4ff, 22, 0.12, 6); sfx.splash(true); }
+  else if (c === "eagle") { spawnParts(pos, 0xffffff, 10, 0.14, 4); sfx.screech(); sfx.cluck(); }
+  else { spawnParts(pos, 0xffffff, 18, 0.14, 5); spawnParts(pos, 0xd42a20, 4, 0.1, 4); sfx.squash(); sfx.cluck(); }
   $("deathTint").style.opacity = 1;
+}
+const fx = [];
+const DUST = { grass: 0xb9c48a, road: 0xb8b2a6, rail: 0xa89c88 };
+function dust(pos, surface) {
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(sph(0.1, 8, 6), new THREE.MeshLambertMaterial({ color: LIN(DUST[surface] || 0xbbbbbb), transparent: true, opacity: 0.55, depthWrite: false }));
+    const a = (i / 7) * Math.PI * 2 + rnd(-0.3, 0.3);
+    m.position.set(pos.x + Math.cos(a) * 0.2, 0.08, pos.z + Math.sin(a) * 0.2); scene.add(m);
+    fx.push({ m, v: new THREE.Vector3(Math.cos(a) * rnd(0.9, 1.6), rnd(0.2, 0.6), Math.sin(a) * rnd(0.9, 1.6)), life: 0.45, max: 0.45 });
+  }
+}
+function updateFx(dt) {
+  for (const p of fx) {
+    p.life -= dt; const k = 1 - p.life / p.max;
+    p.m.position.addScaledVector(p.v, dt); p.v.multiplyScalar(1 - dt * 4);
+    p.m.scale.setScalar(1 + k * 2.2); p.m.material.opacity = 0.55 * (1 - k);
+  }
+  for (let i = fx.length - 1; i >= 0; i--) if (fx[i].life <= 0) { scene.remove(fx[i].m); fx[i].m.material.dispose(); fx.splice(i, 1); }
 }
 function logUnder(row) {
   const c = P.x + 0.5;
@@ -764,7 +908,23 @@ function logUnder(row) {
 }
 const baseY = (row) => row.type === "river" ? 0.38 : 0;
 
+let trainNear = 0;
+// per-car audio: whoosh as it passes the hen, honk if it is bearing down on her lane
+function carSounds(row, r, o) {
+  const dr = Math.abs(r - P.row); if (dr > 1) return;
+  const rel = (o.x + o.w / 2) - (P.x + 0.5);
+  if (o.rel !== undefined && Math.sign(rel) !== Math.sign(o.rel) && Math.abs(rel) < o.w) sfx.whoosh(clamp(-row.dir * 0.4, -1, 1), dr === 0 ? 1 : 0.45);
+  o.rel = rel;
+  if (dr === 0 && !P.hop) {
+    const front = Math.abs(rel) - o.w / 2, coming = rel * row.dir < 0;
+    if (coming && front > 0.6 && front < 2.6 && !o.honked && honkCd <= 0) {
+      o.honked = true; honkCd = 0.8; sfx.honk(clamp(rel * 0.15, -1, 1), 1, TRUCKS.includes(o.kind));
+    }
+  }
+  if (rel * row.dir > o.w) o.honked = false;
+}
 function updateWorld(dt, time) {
+  honkCd -= dt; trainNear = 0;
   const lo = Math.max(lowRow, Math.floor(cam) - 2), hi = Math.floor(cam) + AHEAD;
   for (let r = lo; r <= hi; r++) {
     const row = getRow(r);
@@ -774,15 +934,23 @@ function updateWorld(dt, time) {
       if (row.dir < 0 && o.x < -M) o.x += row.L;
       o.m.position.x = tileX(o.x + o.w / 2);
       if (o.m.userData.wheels) for (const w of o.m.userData.wheels) w.rotation.x += row.speed * T * dt / 0.12;
-      if (row.type === "river") { o.m.position.y = -0.04 + Math.sin(time * 2 + o.phase) * 0.03; o.m.rotation.x = Math.sin(time * 1.3 + o.phase) * 0.03; }
+      if (row.type === "river") {
+        o.dip = Math.max(0, (o.dip || 0) - dt * 0.5);
+        o.m.position.y = -0.04 + Math.sin(time * 2 + o.phase) * 0.03 - Math.sin(Math.min(o.dip / 0.12, 1) * Math.PI) * 0.08;
+        o.m.rotation.x = Math.sin(time * 1.3 + o.phase) * 0.03;
+      }
+      if (row.type === "road" && state === "play" && P.alive) carSounds(row, r, o);
     }
     const tr = row.train;
     if (tr) {
       tr.timer -= dt;
-      if (tr.state === "wait" && tr.timer <= 0) { tr.state = "warn"; tr.timer = 1.6; }
+      if (tr.state === "wait" && tr.timer <= 0) {
+        tr.state = "warn"; tr.timer = 2.0;
+        if (state === "play" && Math.abs(r - P.row) < 7) sfx.trainHorn(0.55 * (1 - Math.abs(r - P.row) / 7), -row.dir * 0.8);   // distant horn
+      }
       else if (tr.state === "warn" && tr.timer <= 0) {
         tr.state = "pass"; tr.x = row.dir > 0 ? -tr.w - 12 : COLS + 12;
-        if (Math.abs(r - P.row) < 8) beep(110, 0.9, "sawtooth", 0.05, 40);
+        if (state === "play" && Math.abs(r - P.row) < 8) sfx.trainHorn(1 - Math.abs(r - P.row) / 8, -row.dir * 0.5);
       } else if (tr.state === "pass") {
         tr.x += row.dir * tr.speed * dt;
         if (tr.x > COLS + 14 || tr.x < -tr.w - 14) { tr.state = "wait"; tr.timer = rnd(2, 5); }
@@ -792,12 +960,17 @@ function updateWorld(dt, time) {
       const on = tr.state === "warn" || tr.state === "pass";
       const blink = Math.floor(time * 6) % 2;
       row.lampMat.emissiveIntensity = on ? (blink ? 3 : 0.1) : 0;
-      if (tr.state === "warn" && Math.abs(r - P.row) < 6 && blink !== tr._b) { tr._b = blink; if (blink) beep(880, 0.06, "square", 0.02); }
+      if (tr.state === "warn" && state === "play" && Math.abs(r - P.row) < 6 && blink !== tr._b) { tr._b = blink; if (blink) sfx.bell(0); }
+      if (tr.state === "pass" && state === "play") trainNear = Math.max(trainNear, 1 - Math.abs(r - P.row) / 5);
     }
   }
   // recycle rows far behind
   while (lowRow < Math.floor(cam) - 6) { const row = rows[lowRow]; if (row && row.g) scene.remove(row.g); lowRow++; }
   waterTex.offset.x = (time * 0.03) % 1;
+  if (state === "play") {
+    let roads = 0; for (let r = P.row - 3; r <= P.row + 3; r++) if (rows[r] && rows[r].type === "road") roads++;
+    setBed(0.012 + roads * 0.012, trainNear * 0.35);
+  } else setBed(0, 0);
 }
 
 function update(dt, time) {
@@ -809,9 +982,13 @@ function update(dt, time) {
       P.t += dt / 0.13;
       if (P.t >= 1) {
         P.t = 1; P.hop = false; P.x = P.tx; P.row = P.tr;
-        if (P.row > score) { score = P.row; $("score").textContent = score; }
+        if (P.row > maxRow) { maxRow = P.row; setScore(); }
         const row = getRow(P.row);
-        if (row.type === "river" && !logUnder(row)) die("drown");
+        P.land = 0.14; kick = 1;
+        if (row.type === "river") {
+          const lg = logUnder(row);
+          if (!lg) die("drown"); else { lg.dip = 0.12; sfx.land("log"); sfx.splash(false); }
+        } else { sfx.land(row.type); dust(chick.position, row.type); }
         if (P.q && P.alive) { const q = P.q; P.q = null; hop(q[0], q[1]); }
       }
     }
@@ -824,10 +1001,17 @@ function update(dt, time) {
         if (!lg) die("drown");
         else { P.x += row.dir * row.speed * dt; if (P.x < -0.6 || P.x > COLS - 0.4) die("drown"); }
       } else if (row.type === "road") {
-        for (const o of row.objs) if (vx + 0.22 < o.x + o.w && vx + 0.78 > o.x) { die("squash"); break; }
+        const a = vx + HEN_L, b = vx + HEN_R;
+        for (const o of row.objs) {
+          const [lo, hi] = carSpan(o);
+          if (a < hi && b > lo) { die("squash"); break; }
+          const behind = row.dir > 0 ? lo - b : a - hi;                        // car that just went past
+          if (!P.hop && behind > 0 && behind < 0.4 && !o.nm) { o.nm = true; award("CLOSE CALL", 1); }
+          if (behind > 2) o.nm = false;
+        }
       } else if (row.type === "rail" && row.train.state === "pass") {
         const tr = row.train;
-        if (vx + 0.2 < tr.x + tr.w && vx + 0.8 > tr.x) die("train");
+        if (vx + HEN_L < tr.x + tr.w - 0.3 && vx + HEN_R > tr.x + 0.3) die("train");
       }
       idle += dt;
       if (idle > 10 && started) die("eagle");
@@ -862,7 +1046,9 @@ function update(dt, time) {
   chick.rotation.y = P.yaw;
   chick.position.set(tileX(vx + 0.5), by + hopY, -prow * T);
   const st = P.hop ? Math.sin(P.t * Math.PI) : 0;
-  U.body.scale.set(1 - st * 0.08, 1 + st * 0.14 + Math.sin(time * 3) * 0.012, 1 - st * 0.08);
+  P.land = Math.max(0, (P.land || 0) - dt);
+  const ls = P.land > 0 ? Math.sin((1 - P.land / 0.14) * Math.PI) : 0;              // landing squash
+  U.body.scale.set(1 - st * 0.1 + ls * 0.14, 1 + st * 0.18 - ls * 0.24 + Math.sin(time * 3) * 0.012, 1 - st * 0.1 + ls * 0.14);
   U.wings[0].rotation.z = -st * 0.9; U.wings[1].rotation.z = st * 0.9;
   U.legs.forEach((l, i) => l.rotation.x = P.hop ? Math.sin(P.t * Math.PI * 2 + i * Math.PI) * 0.6 : 0);
   U.head.rotation.y = P.hop ? 0 : Math.sin(time * 0.9) * 0.35 * (Math.sin(time * 0.37) > 0.3 ? 1 : 0);
@@ -894,13 +1080,23 @@ function update(dt, time) {
   camX += (px - camX) * Math.min(1, dt * 4);
   const camZ = -cam * T;
   const tilt = state === "title" ? 0 : 0;
-  const ch = camMode === 0 ? 3.5 : 7.5, back = camMode === 0 ? 1.0 : 3.0, look = camMode === 0 ? 7.5 : 8;
-  const tPos = new THREE.Vector3(camX * 0.9, ch, camZ + back);
-  if (state === "title") { tPos.set(Math.sin(time * 0.25) * 4, 2.2 + Math.sin(time * 0.4) * 0.3, 3.5); }
+  // mode 0: high, angled view that shows the whole width of the lanes; mode 1: low chase cam
+  const portrait = camera.aspect < 1;
+  const tPos = new THREE.Vector3(), lookAt = new THREE.Vector3();
+  if (camMode === 0) {
+    tPos.set(camX * 0.35 + 2.4, portrait ? 15 : 12.5, camZ + (portrait ? 7.5 : 7.5));
+    lookAt.set(camX * 0.35 + 0.8, 0, camZ - (portrait ? 9.5 : 8.5));
+  } else {
+    tPos.set(camX * 0.9, 3.5, camZ + 1.0);
+    lookAt.set(camX, 0.6, camZ - 7.5);
+  }
+  const wantFov = state === "title" || camMode === 1 ? (portrait ? 82 : 66) : (portrait ? 64 : 50);
+  if (Math.abs(camera.fov - wantFov) > 0.05) { camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
+  scene.fog.near = camMode === 0 && state !== "title" ? 30 : 22; scene.fog.far = camMode === 0 && state !== "title" ? 95 : 60;
+  if (state === "title") { tPos.set(Math.sin(time * 0.25) * 4, 2.2 + Math.sin(time * 0.4) * 0.3, 3.5); lookAt.set(0, 0.8, -0.5); }
   camera.position.lerp(tPos, Math.min(1, dt * (state === "title" ? 1.5 : 6)));
+  kick = Math.max(0, kick - dt * 7); camera.position.y -= Math.sin(kick * Math.PI) * 0.07;
   if (shake > 0) { shake -= dt; camera.position.x += rnd(-1, 1) * shake * 0.6; camera.position.y += rnd(-1, 1) * shake * 0.6; }
-  const lookAt = state === "title" ? new THREE.Vector3(0, 0.8, -0.5)
-    : new THREE.Vector3(camX, 0.6, camZ - look + (camMode ? 2 : 0));
   camera.lookAt(lookAt);
   if (window.__camOverride) { const o = window.__camOverride; camera.position.set(...o.pos); camera.lookAt(...o.look); }
   sky.position.copy(camera.position);
@@ -917,7 +1113,7 @@ function buildMeadow() {
   const p = top.attributes.position, uv = top.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / TEX_SIZE.grass, (p.getZ(i) + T / 2 + 15) / TEX_SIZE.grass);
   add(g, top, mat.grassA, 0, 0, T / 2 + 15, false);
-  for (let i = 0; i < 55; i++) {
+  for (let i = 0; i < (MOBILE ? 24 : 55); i++) {
     const x = rnd(-40, 40), z = rnd(T, 30);
     if (Math.abs(x) < 4 && z < 9) continue;
     const pr = makeProp(Math.random() < 0.55 ? "tree" : pick(["shrub", "fern", "rock"]));
@@ -926,9 +1122,16 @@ function buildMeadow() {
 }
 if (best) $("titleBest").innerHTML = `Best <b>${best}</b>`;
 let last = performance.now();
+let frameEma = 1 / 60, perfT = 0;
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  const raw = Math.min((now - last) / 1000, 0.05); last = now;
+  // adaptive resolution: if we can't hold ~45 fps for two seconds, render fewer pixels
+  frameEma += (raw - frameEma) * 0.05; perfT += raw;
+  if (perfT > 2) { perfT = 0; if (frameEma > 1 / 45 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); } }
+  if (slowmo > 0) slowmo -= raw;
+  const dt = raw * (slowmo > 0 ? 0.4 : 1);
   update(dt, now / 1000);
+  updateFx(raw);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

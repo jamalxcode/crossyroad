@@ -16,19 +16,21 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 |---|---|---|
 | Hop forward | `↑`, `W` or `Space` | Tap |
 | Hop left / right / back | `←` `→` `↓` or `A` `D` `S` | Swipe |
-| Switch camera (chase / high) | `C` | Camera button |
+| Switch camera (overhead / chase) | `C` | Camera button |
 | Mute | `M` | Speaker button |
 
 - **Roads:** 17 realistic cars, vans and trucks, each at real-world length and speed varying by lane.
 - **Rivers:** you can't swim. Ride the floating logs, and don't drift off the edge of the screen.
 - **Railways:** when the signal lights flash, a freight train is coming.
 - **Don't stall:** if you wait too long, an eagle takes you.
+- **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
 Your best score is saved in the browser.
 
 ## What's inside
 
 - **Engine:** [Three.js](https://threejs.org) r128, vendored in `lib/`. No build step, no dependencies. The whole game is one `index.html`.
+- **Sound:** every effect is synthesised live with the Web Audio API (horns, train, splashes, engine noise), so there are no audio files to download.
 - **Rendering:** physically based materials, ACES tone mapping, soft shadows from a sun that follows the hen, and image-based lighting from a photographed sky.
 - **Assets:** prepared in [Blender](https://www.blender.org): decimated for the web, re-materialed, and exported as glTF with WebP textures.
 
