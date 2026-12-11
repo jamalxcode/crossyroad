@@ -1,0 +1,4 @@
+Scenery models, ground textures and sky HDRI from Poly Haven (https://polyhaven.com), licensed CC0.
+Models were decimated and leaf cards thinned in Blender for real-time use.
+Assets: island_tree_02, shrub_02, fern_02, rock_moss_set_01, tree_stump_01, street_lamp_02, fire_hydrant,
+leafy_grass, asphalt_02, gravel_floor, kloofendal_48d_partly_cloudy_puresky.
