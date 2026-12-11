@@ -54,6 +54,10 @@
   .lbl{font:700 10px var(--text);letter-spacing:.28em;color:rgba(255,255,255,.6);text-transform:uppercase}
   #score{font:900 italic 46px/1 var(--display);letter-spacing:-.03em;margin-top:4px;font-variant-numeric:tabular-nums}
   #best{font:700 11px var(--text);letter-spacing:.18em;color:var(--amber);margin-top:4px}
+  #wallet{display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font:800 15px var(--text);font-variant-numeric:tabular-nums}
+  #wallet.bump .coinIcon{animation:spin .4s ease-out}@keyframes spin{50%{transform:scale(1.4) rotate(180deg)}}
+  .coinIcon{flex:none;vertical-align:-3px}
+  .stat.coins b{color:#ffc83d}
   #tools{z-index:5;position:fixed;top:max(16px,env(safe-area-inset-top));right:16px;display:flex;gap:8px}
   .icon{pointer-events:auto;cursor:pointer;width:44px;height:44px;border-radius:14px;color:#fff;font-size:18px;display:grid;place-items:center;padding:0}
   .icon.off{opacity:.5}
@@ -100,7 +104,8 @@
 <body>
 <div id="vignette"></div>
 <div id="deathTint"></div>
-<div id="hud" class="glass hide"><div class="lbl">Score</div><div id="score">0</div><div id="best"></div></div>
+<div id="hud" class="glass hide"><div class="lbl">Score</div><div id="score">0</div><div id="best"></div>
+  <div id="wallet"><svg class="coinIcon" viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="10" fill="#ffc83d" stroke="#b07a0a" stroke-width="2"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#b07a0a" stroke-width="1.6"/></svg><span id="coinN">0</span></div></div>
 <div id="tools">
   <button class="icon glass" id="camBtn" title="Switch camera (C)" aria-label="Switch camera"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></button>
   <button class="icon glass" id="muteBtn" title="Mute (M)" aria-label="Mute"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg></button>
@@ -621,6 +626,8 @@ const sfx = {
   nearMiss() { noise(0.4, { vol: 0.2, f: 2800, f2: 500, q: 0.5, attack: 0.03 }); tone(988, 0.14, { vol: 0.05, delay: 0.05 }); tone(1319, 0.2, { vol: 0.045, delay: 0.12 }); },
   bell(pan) { tone(1280, 0.3, { vol: 0.045, pan }); tone(1920, 0.18, { vol: 0.015, pan }); },
   trainHorn(vol, pan) { for (const f of [277, 349, 415]) tone(f, 0.5, { type: "sawtooth", vol: 0.035 * vol, pan, attack: 0.08, hold: 0.9, lp: 1500 }); },
+  coin(v) { const notes = v > 1 ? [1047, 1319, 1568, 2093] : [1319, 1976];
+    notes.forEach((f, i) => tone(f, 0.16, { type: "triangle", vol: 0.07, delay: i * 0.06 })); },
   squash() { tone(120, 0.3, { vol: 0.3, slide: -80 }); noise(0.2, { vol: 0.25, f: 450, q: 0.6 }); },
   splash(big) { noise(big ? 0.8 : 0.22, { vol: big ? 0.35 : 0.07, f: 2200, f2: 260, q: 0.5, type: "lowpass" }); },
   screech() { tone(1900, 0.55, { type: "sawtooth", vol: 0.05, slide: -1000, lp: 3200 }); tone(2400, 0.4, { type: "sawtooth", vol: 0.025, slide: -1200, lp: 3200, delay: 0.08 }); },
@@ -635,6 +642,8 @@ function setBed(target, train) {
 // ================= world =================
 const CAR_COLORS = [0xc0392b, 0x2a6fdb, 0xe6b422, 0x6c3fa0, 0xd9731a, 0xeeeeee, 0x1f9d7a, 0x222428, 0x8a8f96];
 let rows, lastType, run, score, best = 0, state = "title", cam, P, started, idle, deadT, cause, parts, shake, camMode = 0;
+let wallet = 0, runCoins = 0;
+try { wallet = +localStorage.getItem("chickenCoins") || 0; } catch (e) {}
 let maxRow = 0, bonus = 0, slowmo = 0, kick = 0, streak = 0, lastHop = 0, plan = [], prevHaz = null, prevGrassFree = null, honkCd = 0;
 try { camMode = +localStorage.getItem("chickenCam") || 0; } catch (e) {}
 let lowRow = 0;
@@ -708,6 +717,17 @@ function genRow(r) {
     row.dir = Math.random() < 0.5 ? 1 : -1;
     row.train = { x: -99, w: 14, state: "wait", timer: rnd(1.5, 4.5 - d * 1.5), speed: 28 };
   }
+  // coins: a few on grass, more (and the 5-coin ones) on roads and tracks, some riding on logs
+  row.coins = [];
+  if (r >= 3) {
+    const x = Math.random();
+    if (type === "grass" && x < 0.22) {
+      const free = [...Array(COLS).keys()].filter(c => !row.trees.includes(c));
+      if (free.length) row.coins.push({ c: pick(free), v: 1 });
+    } else if (type === "road" && x < 0.32) row.coins.push({ c: Math.floor(rnd(0, COLS)), v: Math.random() < 0.12 ? 5 : 1 });
+    else if (type === "rail" && x < 0.3) row.coins.push({ c: Math.floor(rnd(0, COLS)), v: Math.random() < 0.25 ? 5 : 1 });
+    else if (type === "river" && x < 0.35) { const o = pick(row.objs); row.coins.push({ log: o, off: rnd(0.4, o.w - 0.4), v: 1 }); }
+  }
   buildRow(row);
   return row;
 }
@@ -778,7 +798,19 @@ function buildRow(row) {
     o.phase = Math.random() * 6;
     g.add(o.m);
   }
+  for (const k of row.coins) {
+    k.m = new THREE.Mesh(coinGeo, coinMat); k.m.castShadow = true;
+    if (k.v > 1) k.m.scale.setScalar(1.45);
+    k.m.position.set(k.log ? 0 : tileX(k.c + 0.5), 0.65, 0); g.add(k.m);
+  }
 }
+// lathed coin: raised rim, recessed field, raised centre boss (catches highlights as it spins)
+const coinGeo = (() => {
+  const prof = [[0, 0.035], [0.12, 0.035], [0.14, 0.022], [0.235, 0.022], [0.25, 0.05], [0.3, 0.05], [0.32, 0.03]];
+  const pts = [...prof, ...prof.slice().reverse().map(([r, y]) => [r, -y])].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(pts, 36).rotateX(Math.PI / 2); g.computeVertexNormals(); return g;
+})();
+const coinMat = STD({ color: 0xffcf4a, metalness: 1, roughness: 0.16, emissive: 0x7a4e00, emissiveIntensity: 0.45, envMapIntensity: 1.6 });
 function getRow(r) {
   while (rows.length <= r + AHEAD) rows.push(genRow(rows.length));
   return rows[r];
@@ -788,6 +820,7 @@ function reset() {
   if (rows) for (const row of rows) if (row.g && row.g.parent) scene.remove(row.g);
   for (const p of parts || []) scene.remove(p.m);
   rows = []; lastType = null; run = 0; score = 0; started = false; idle = 0; deadT = 0; lowRow = 0;
+  runCoins = 0; $("coinN").textContent = wallet;
   maxRow = 0; bonus = 0; slowmo = 0; kick = 0; streak = 0; plan = []; prevHaz = null; prevGrassFree = null;
   cause = ""; parts = []; shake = 0; cam = -2.4;
   getRow(0);
@@ -873,11 +906,22 @@ const TIPS = {
   river: "You can't swim. Hop onto the <b>logs</b>, and don't ride one off the edge.",
   rail: "Red lights flashing? A <b>train</b> is coming. Dodge it for <b>+3</b>.",
   eagle: "Keep moving! Stall too long and the <b>eagle</b> comes for you.",
+  coin: "Grab <b>coins</b>. The risky spots on roads and tracks hold the big <b>5-coin</b> pieces.",
 };
 function tip(key) {
   if (tipsSeen[key] || state !== "play") return;
   tipsSeen[key] = 1; try { localStorage.setItem("chickenTips", JSON.stringify(tipsSeen)); } catch (e) {}
   const el = $("tip"); el.innerHTML = TIPS[key]; el.classList.add("show"); tipT = 4.5;
+}
+function collect(row, k) {
+  k.got = true; row.g.remove(k.m);
+  runCoins += k.v; wallet += k.v;
+  try { localStorage.setItem("chickenCoins", wallet); } catch (e) {}
+  const el = $("wallet"); $("coinN").textContent = wallet; el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
+  sfx.coin(k.v);
+  const pos = k.m.getWorldPosition(new THREE.Vector3());
+  sparkle(pos, k.v);
+  if (k.v > 1) popup("+5 COINS");
 }
 function setScore() {
   score = maxRow + bonus; const el = $("score"); el.textContent = score;
@@ -947,10 +991,19 @@ function dust(pos, surface) {
     fx.push({ m, v: new THREE.Vector3(Math.cos(a) * rnd(0.9, 1.6), rnd(0.2, 0.6), Math.sin(a) * rnd(0.9, 1.6)), life: 0.45, max: 0.45 });
   }
 }
+function sparkle(pos, v) {
+  for (let i = 0; i < (v > 1 ? 16 : 9); i++) {
+    const m = new THREE.Mesh(sph(0.07, 6, 4), new THREE.MeshBasicMaterial({ color: LIN(0xffe17a), transparent: true, opacity: 1, depthWrite: false }));
+    m.position.copy(pos); scene.add(m);
+    const a = Math.random() * Math.PI * 2;
+    fx.push({ m, v: new THREE.Vector3(Math.cos(a) * rnd(1, 2.6), rnd(1.5, 4), Math.sin(a) * rnd(1, 2.6)), life: 0.55, max: 0.55, spark: true });
+  }
+}
 function updateFx(dt) {
   for (const p of fx) {
     p.life -= dt; const k = 1 - p.life / p.max;
     p.m.position.addScaledVector(p.v, dt); p.v.multiplyScalar(1 - dt * 4);
+    if (p.spark) { p.v.y -= 9 * dt; p.m.scale.setScalar(1 - k * 0.7); p.m.material.opacity = 1 - k; continue; }
     p.m.scale.setScalar(1 + k * 2.2); p.m.material.opacity = 0.55 * (1 - k);
   }
   for (let i = fx.length - 1; i >= 0; i--) if (fx[i].life <= 0) { scene.remove(fx[i].m); fx[i].m.material.dispose(); fx.splice(i, 1); }
@@ -994,6 +1047,12 @@ function updateWorld(dt, time) {
         o.m.rotation.x = Math.sin(time * 1.3 + o.phase) * 0.03;
       }
       if (row.type === "road" && state === "play" && P.alive) carSounds(row, r, o);
+    }
+    for (const k of row.coins) {
+      if (!k.m || k.got) continue;
+      k.m.rotation.y = time * 3 + r;
+      if (k.log) { k.m.position.x = tileX(k.log.x + k.off); k.m.position.y = k.log.m.position.y + 0.85; }
+      else k.m.position.y = 0.65 + Math.sin(time * 3 + r) * 0.08;
     }
     const tr = row.train;
     if (tr) {
@@ -1050,6 +1109,13 @@ function update(dt, time) {
       const vr = P.hop ? Math.round(lerp(P.fr, P.tr, P.t)) : P.row;
       const vx = P.hop ? lerp(P.fx, P.tx, P.t) : P.x;
       const row = getRow(vr);
+      for (const k of row.coins) {
+        if (k.got) continue;
+        const kx = k.log ? k.log.x + k.off - 0.5 : k.c;
+        if (Math.abs(kx - vx) < 0.55) collect(row, k);
+      }
+      if (row.coins.length && !row.coins[0].got) tip("coin");
+      else if (getRow(P.row + 1).coins.some(k => !k.got)) tip("coin");
       if (row.type === "river" && !P.hop) {
         const lg = logUnder(row);
         if (!lg) die("drown");
@@ -1087,7 +1153,8 @@ function update(dt, time) {
       $("cause").textContent = { squash: "Flattened by traffic", train: "Lost a fight with a freight train", drown: "Swept away by the river", eagle: "Too slow: an eagle swooped in" }[cause] || "";
       const nb = score >= best && score > 0;
       $("overInfo").innerHTML = `<div class="stat glass"><div class="lbl">Score</div><b>${score}</b></div>` +
-        `<div class="stat glass${nb ? " newbest" : ""}"><div class="lbl">${nb ? "New best" : "Best"}</div><b>${best}</b></div>`;
+        `<div class="stat glass${nb ? " newbest" : ""}"><div class="lbl">${nb ? "New best" : "Best"}</div><b>${best}</b></div>` +
+        `<div class="stat glass coins"><div class="lbl">Coins</div><b>+${runCoins}</b></div>`;
     }
   }
   $("best").textContent = "BEST " + Math.max(best, score);
@@ -1217,7 +1284,7 @@ function buildMeadow() {
     if (pr) { pr.position.set(x, 0, z); g.add(pr); meadowTall.push(pr); }
   }
 }
-if (best) $("titleBest").innerHTML = `Best <b>${best}</b>`;
+$("titleBest").innerHTML = (best ? `Best <b>${best}</b>` : "") + (wallet ? `<span style="margin-left:18px"><svg class="coinIcon" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="10" fill="#ffc83d" stroke="#b07a0a" stroke-width="2"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#b07a0a" stroke-width="1.6"/></svg><b>${wallet}</b></span>` : "");
 let last = performance.now();
 let frameEma = 1 / 60, perfT = 0;
 function frame(now) {
@@ -1244,7 +1311,7 @@ loadModels().then(() => {
 window.__game = { get state() { return state; }, get score() { return score; }, get paused() { return paused; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; },
   // test hook: advance the simulation by `sec` seconds at 60 fps (rAF is throttled in background tabs)
   tick(sec) { let t = performance.now() / 1000; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, t); updateFx(1 / 60); } clearView(); renderer.render(scene, camera); },
-  resume: () => setPaused(false), get P() { return P; } };
+  resume: () => setPaused(false), get P() { return P; }, get wallet() { return wallet; } };
 })();
 </script>
 </body>

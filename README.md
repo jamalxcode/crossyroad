@@ -24,9 +24,10 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 - **Rivers:** you can't swim. Ride the floating logs, and don't drift off the edge of the screen.
 - **Railways:** when the signal lights flash, a freight train is coming.
 - **Don't stall:** if you wait too long, an eagle takes you. Its shadow circles in and the screen edges glow red first.
+- **Coins:** gold coins sit on the grass, ride on logs, and wait in traffic lanes and on the tracks. The risky spots hold big 5-coin pieces. Your coin total is kept between runs.
 - **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
-Your best score is saved in the browser.
+Your best score and coin total are saved in the browser.
 
 ## What's inside
 
