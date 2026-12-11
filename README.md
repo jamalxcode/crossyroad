@@ -25,9 +25,22 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 - **Railways:** when the signal lights flash, a freight train is coming.
 - **Don't stall:** if you wait too long, an eagle takes you. Its shadow circles in and the screen edges glow red first.
 - **Coins:** gold coins sit on the grass, ride on logs, and wait in traffic lanes and on the tracks. The risky spots hold big 5-coin pieces. Your coin total is kept between runs.
+- **Hens:** spend coins on new looks from the strip on the title screen. Tap a hen to preview it on the stage.
+
+  | Hen | Coins | Look |
+  |---|---|---|
+  | Hen | free | The original |
+  | Snow Hen | 50 | White feathers, snow puffs on every hop |
+  | Party Hen | 100 | Party hat, confetti |
+  | Midnight | 200 | Black feathers, sunglasses |
+  | Robo Hen | 350 | Chrome, beeps and sparks |
+  | Ghost Hen | 600 | See-through and glowing |
+  | Golden Hen | 1000 | Solid gold with a crown |
+
+  Looks only: every hen plays the same.
 - **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
-Your best score and coin total are saved in the browser.
+Your best score, coins and hens are saved in the browser.
 
 ## What's inside
 
