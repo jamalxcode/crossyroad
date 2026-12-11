@@ -5,45 +5,314 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Chicken Cross</title>
 <style>
-  html,body{margin:0;height:100%;background:#5aa43c;overflow:hidden;touch-action:none;
-    font-family:"Trebuchet MS",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
-  body{display:flex;align-items:center;justify-content:center}
-  canvas{display:block;image-rendering:pixelated;box-shadow:0 0 40px rgba(0,0,0,.35)}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;
+    font-family:"Arial Black","Helvetica Neue",system-ui,sans-serif;-webkit-user-select:none;user-select:none;color:#fff}
+  canvas{display:block}
+  .ui{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .hide{display:none!important}
+  #score{position:fixed;top:14px;left:22px;font-size:54px;letter-spacing:1px;text-shadow:0 3px 0 #000,0 0 18px rgba(0,0,0,.6)}
+  #best{position:fixed;top:78px;left:24px;font-size:16px;color:#ffd24a;text-shadow:0 2px 0 #000}
+  #hint{position:fixed;bottom:12px;right:16px;font:600 13px system-ui,sans-serif;opacity:.75;text-shadow:0 1px 2px #000}
+  .panel{background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,.65));padding:34px 46px;border-radius:6px;backdrop-filter:blur(3px)}
+  h1{margin:0;font-size:clamp(46px,9vw,96px);line-height:.9;letter-spacing:2px;color:#fff;
+     text-shadow:3px 3px 0 #000,-1px -1px 0 #000,0 0 30px rgba(255,170,60,.6);font-style:italic}
+  h1 span{color:#ffb300}
+  .sub{font:600 16px system-ui,sans-serif;margin-top:16px;opacity:.9;line-height:1.6}
+  .blink{margin-top:26px;font-size:22px;color:#9dff7a;animation:b 1s steps(2) infinite;text-shadow:0 2px 0 #000}
+  @keyframes b{50%{opacity:0}}
+  #wasted{font-size:clamp(54px,11vw,120px);color:#e0322b;font-style:italic;letter-spacing:3px;
+     text-shadow:3px 3px 0 #000,0 0 30px rgba(0,0,0,.8)}
+  #overInfo{font-size:26px;margin-top:10px;text-shadow:0 2px 0 #000}
+  #overInfo b{color:#ffd24a}
+  #vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.45) 100%)}
+  #deathTint{position:fixed;inset:0;pointer-events:none;background:#000;opacity:0;transition:opacity .8s;mix-blend-mode:saturation}
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="deathTint"></div>
+<div id="score" class="hide">0</div>
+<div id="best" class="hide"></div>
+<div id="hint">↑←↓→ / WASD / swipe · C camera · M mute</div>
+<div id="title" class="ui"><div class="panel">
+  <h1>CHICKEN<br><span>CROSS</span></h1>
+  <div class="sub">Tap / ↑ / Space to hop · Swipe or arrows to move<br>Dodge traffic, ride the logs, beat the train.</div>
+  <div class="blink">PRESS TO START</div>
+  <div class="sub" id="titleBest"></div>
+</div></div>
+<div id="over" class="ui hide">
+  <div id="wasted">WASTED</div>
+  <div id="overInfo"></div>
+  <div class="blink" id="retry">TAP / SPACE TO RETRY</div>
+</div>
+<script src="lib/three.min.js"></script>
 <script>
 (() => {
 "use strict";
-const COLS = 9, T = 56, VROWS = 12;
-const W = COLS * T, H = VROWS * T;
-const cv = document.getElementById("c"), ctx = cv.getContext("2d");
-const dpr = Math.min(window.devicePixelRatio || 1, 2);
-cv.width = W * dpr; cv.height = H * dpr;
-function fit() {
-  const s = Math.min(innerWidth / W, innerHeight / H);
-  cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
-}
-addEventListener("resize", fit); fit();
-
-// ---------- helpers ----------
+const COLS = 9, T = 2, M = 10, AHEAD = 24;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-function shade(hex, amt) {
-  const n = parseInt(hex.slice(1), 16);
-  const f = c => clamp(Math.round(c + 255 * amt), 0, 255);
-  return "rgb(" + f(n >> 16) + "," + f((n >> 8) & 255) + "," + f(n & 255) + ")";
+const lerp = (a, b, t) => a + (b - a) * t;
+const $ = id => document.getElementById(id);
+
+// ================= renderer / scene =================
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const HORIZON = 0xe8cfa6;
+scene.fog = new THREE.Fog(HORIZON, 18, 52);
+const camera = new THREE.PerspectiveCamera(68, 1, 0.1, 800);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 82 : 66;
+  camera.updateProjectionMatrix();
 }
-// voxel-ish box: footprint (x,y,w,d) extruded up by h
-function box(x, y, w, d, h, c) {
-  ctx.fillStyle = shade(c, -0.18); ctx.fillRect(x, y - h + d, w, h);
-  ctx.fillStyle = c; ctx.fillRect(x, y - h, w, d);
-  ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(x, y - h, w, 2);
+addEventListener("resize", resize); resize();
+
+// sky dome with sun glow
+const sunDir = new THREE.Vector3(-0.45, 0.32, -1).normalize();
+const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  uniforms: { top: { value: new THREE.Color(0x3f74c9) }, hor: { value: new THREE.Color(HORIZON) }, sunDir: { value: sunDir } },
+  vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} ",
+  fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; varying vec3 vP;
+    void main(){ vec3 d = normalize(vP); float h = clamp(d.y, 0.0, 1.0);
+      vec3 c = mix(hor, top, pow(h, 0.5));
+      float s = max(dot(d, sunDir), 0.0);
+      c += vec3(1.0,0.75,0.45)*pow(s, 12.0)*0.35 + vec3(1.0,0.9,0.7)*pow(s, 600.0)*1.4;
+      gl_FragColor = vec4(c, 1.0); }`
+}));
+sky.renderOrder = -1;
+scene.add(sky);
+
+scene.add(new THREE.HemisphereLight(0xc4d8ff, 0x6b5a3a, 0.65));
+const sun = new THREE.DirectionalLight(0xffdcaa, 1.55);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 100 });
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+const SUN_OFF = new THREE.Vector3(-20, 30, -22);
+
+// ================= procedural textures =================
+function canvasTex(draw, rx, ry, size = 256) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  draw(c.getContext("2d"), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+function speckle(g, s, base, n, lo, hi, sz = 2) {
+  g.fillStyle = base; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < n; i++) {
+    const v = rnd(lo, hi);
+    g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v)})`;
+    g.fillRect(Math.random() * s, Math.random() * s, rnd(1, sz), rnd(1, sz));
+  }
+}
+const GW = 110; // ground strip width (world units)
+const grassTex = canvasTex((g, s) => {
+  speckle(g, s, "#4c8f2f", 2500, -0.18, 0.12, 3);
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * s, y = Math.random() * s, l = rnd(3, 8);
+    g.strokeStyle = pick(["#5fa83a", "#3e7a26", "#6db544", "#4a8a2c"]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd(-2, 2), y - l); g.stroke();
+  }
+}, GW / 2, 1);
+const asphaltTex = canvasTex((g, s) => {
+  speckle(g, s, "#3a3c40", 5000, -0.25, 0.18, 2);
+  g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1;
+  for (let i = 0; i < 4; i++) { g.beginPath(); let x = Math.random() * s, y = Math.random() * s; g.moveTo(x, y);
+    for (let k = 0; k < 6; k++) { x += rnd(-20, 20); y += rnd(-20, 20); g.lineTo(x, y); } g.stroke(); }
+  g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, s * 0.42, s, s * 0.16); // tyre wear
+}, GW / 2, 1);
+const gravelTex = canvasTex((g, s) => {
+  speckle(g, s, "#7a7064", 6000, -0.3, 0.25, 3);
+  for (const x of [14, 142]) {
+    g.fillStyle = "#4a3523"; g.fillRect(x, 24, 40, s - 48);
+    g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(x + 34, 24, 6, s - 48);
+  }
+}, GW / 2, 1);
+const waterTex = canvasTex((g, s) => {
+  const gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, "#2a7fbf"); gr.addColorStop(1, "#22689f");
+  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 140; i++) {
+    g.strokeStyle = `rgba(255,255,255,${rnd(0.05, 0.25)})`; g.lineWidth = rnd(1, 2.5);
+    const x = Math.random() * s, y = Math.random() * s, l = rnd(10, 40);
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 3, x + l, y); g.stroke();
+  }
+}, GW / 4, 1);
+const barkTex = canvasTex((g, s) => {
+  speckle(g, s, "#6b4626", 1500, -0.3, 0.15, 3);
+  for (let i = 0; i < 70; i++) {
+    g.strokeStyle = pick(["#4a2f18", "#7d5530", "#3b2512"]); g.lineWidth = rnd(1, 3);
+    const x = Math.random() * s; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + rnd(-6, 6), s); g.stroke();
+  }
+}, 2, 1);
+const dashTex = canvasTex((g, s) => { g.clearRect(0, 0, s, s); g.fillStyle = "#f2efe6"; g.fillRect(0, 0, s / 2, s); }, GW / 4, 1, 64);
+
+// ================= materials & geometry cache =================
+const STD = (o) => new THREE.MeshStandardMaterial(o);
+const mat = {
+  grassA: STD({ map: grassTex, roughness: 0.95 }),
+  grassB: STD({ map: grassTex, color: 0xdfeed6, roughness: 0.95 }),
+  road: STD({ map: asphaltTex, roughness: 0.85 }),
+  rail: STD({ map: gravelTex, roughness: 1 }),
+  water: STD({ map: waterTex, roughness: 0.12, metalness: 0.25 }),
+  bank: STD({ color: 0x6b5a3e, roughness: 1 }),
+  dash: STD({ map: dashTex, transparent: true, roughness: 0.6, depthWrite: false }),
+  steel: STD({ color: 0xb9bec6, metalness: 0.9, roughness: 0.3 }),
+  bark: STD({ map: barkTex, roughness: 0.95 }),
+  logEnd: STD({ color: 0xc89a62, roughness: 0.9 }),
+  trunk: STD({ color: 0x5a3b22, roughness: 1 }),
+  leaves: [0x2f7a2c, 0x3b8a33, 0x2a6b28, 0x47973a].map(c => STD({ color: c, roughness: 0.9, flatShading: true })),
+  glass: STD({ color: 0x111a22, roughness: 0.08, metalness: 0.85 }),
+  tyre: STD({ color: 0x141414, roughness: 0.9 }),
+  hub: STD({ color: 0xc4c8cf, metalness: 0.85, roughness: 0.25 }),
+  black: STD({ color: 0x1c1c1c, roughness: 0.6 }),
+  head: STD({ color: 0xfff6d8, emissive: 0xffeeb0, emissiveIntensity: 1.3 }),
+  tail: STD({ color: 0x8a0f0f, emissive: 0xff2a1a, emissiveIntensity: 0.9 }),
+  feather: STD({ color: 0xf7f5ef, roughness: 0.85 }),
+  featherShade: STD({ color: 0xe6e1d6, roughness: 0.9 }),
+  red: STD({ color: 0xd42a20, roughness: 0.55 }),
+  orange: STD({ color: 0xf29a1a, roughness: 0.5 }),
+  eye: STD({ color: 0x080808, roughness: 0.1, metalness: 0.3 }),
+  pole: STD({ color: 0xdddddd, metalness: 0.4, roughness: 0.5 }),
+};
+const paintCache = {};
+const paint = c => paintCache[c] || (paintCache[c] = STD({ color: c, metalness: 0.12, roughness: 0.3 }));
+const geoCache = {};
+const geo = (key, make) => geoCache[key] || (geoCache[key] = make());
+const bx = (w, h, d) => geo(`b${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
+const sph = (r, ws = 16, hs = 12) => geo(`s${r}|${ws}`, () => new THREE.SphereGeometry(r, ws, hs));
+const groundGeo = new THREE.BoxGeometry(GW, 1, T);
+const dashGeo = new THREE.PlaneGeometry(GW, 0.14).rotateX(-Math.PI / 2);
+
+function add(g, geometry, material, x = 0, y = 0, z = 0, shadow = true) {
+  const m = new THREE.Mesh(geometry, material);
+  m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; g.add(m); return m;
+}
+function wheel(g, x, z, r = 0.3) {
+  add(g, geo("w" + r, () => new THREE.CylinderGeometry(r, r, 0.24, 18).rotateX(Math.PI / 2)), mat.tyre, x, r, z);
+  add(g, geo("h" + r, () => new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.26, 12).rotateX(Math.PI / 2)), mat.hub, x, r, z, false);
 }
 
-// ---------- audio ----------
+// ================= models =================
+function makeCar(len, color) {
+  const g = new THREE.Group(), p = paint(color);
+  add(g, bx(len, 0.46, 1.12), p, 0, 0.55, 0);                         // body
+  add(g, bx(len * 0.98, 0.12, 1.14), mat.black, 0, 0.36, 0);          // sill
+  add(g, bx(len * 0.5, 0.42, 1.0), mat.glass, -len * 0.05, 0.98, 0);  // greenhouse
+  add(g, bx(len * 0.47, 0.06, 1.02), p, -len * 0.05, 1.2, 0);         // roof
+  add(g, bx(0.1, 0.18, 1.14), mat.black, len / 2, 0.42, 0);           // bumpers
+  add(g, bx(0.1, 0.18, 1.14), mat.black, -len / 2, 0.42, 0);
+  for (const z of [-0.36, 0.36]) {
+    add(g, bx(0.06, 0.12, 0.24), mat.head, len / 2 + 0.01, 0.62, z, false);
+    add(g, bx(0.06, 0.1, 0.26), mat.tail, -len / 2 - 0.01, 0.64, z, false);
+  }
+  for (const x of [-len * 0.31, len * 0.31]) for (const z of [-0.5, 0.5]) wheel(g, x, z);
+  return g;
+}
+function makeTruck(len, color) {
+  const g = new THREE.Group(), cab = 1.5, trailer = len - cab - 0.15;
+  const tx = -len / 2 + trailer / 2;
+  add(g, bx(trailer, 1.55, 1.3), paint(pick([0xe9e9e6, 0xd6d9de, 0xc8b89a])), tx, 1.35, 0);
+  add(g, bx(trailer, 0.12, 1.2), mat.black, tx, 0.52, 0);
+  const cx = len / 2 - cab / 2, p = paint(color);
+  add(g, bx(cab, 0.8, 1.26), p, cx, 0.82, 0);
+  add(g, bx(cab * 0.7, 0.62, 1.22), p, cx - 0.2, 1.52, 0);
+  add(g, bx(0.06, 0.45, 1.1), mat.glass, len / 2 - 0.42, 1.5, 0, false);
+  add(g, bx(0.12, 0.22, 1.28), mat.black, len / 2, 0.48, 0);
+  for (const z of [-0.4, 0.4]) {
+    add(g, bx(0.06, 0.14, 0.22), mat.head, len / 2 + 0.06, 0.75, z, false);
+    add(g, bx(0.06, 0.12, 0.22), mat.tail, -len / 2 - 0.01, 0.75, z, false);
+  }
+  for (const x of [len / 2 - 0.55, -len / 2 + 0.6, -len / 2 + 1.35]) for (const z of [-0.55, 0.55]) wheel(g, x, z, 0.36);
+  return g;
+}
+function makeLog(len) {
+  const g = new THREE.Group();
+  add(g, geo("log" + len, () => new THREE.CylinderGeometry(0.4, 0.42, len, 18, 1, true).rotateZ(Math.PI / 2)), mat.bark);
+  const cap = geo("cap", () => new THREE.CircleGeometry(0.4, 18).rotateY(Math.PI / 2));
+  const c1 = add(g, cap, mat.logEnd, len / 2, 0, 0, false);
+  const c2 = add(g, cap, mat.logEnd, -len / 2, 0, 0, false); c2.rotation.y = Math.PI;
+  return g;
+}
+function makeTree(s) {
+  const g = new THREE.Group();
+  add(g, geo("trunk", () => new THREE.CylinderGeometry(0.11, 0.17, 1.2, 8)), mat.trunk, 0, 0.6, 0);
+  const ico = r => geo("ico" + r, () => new THREE.IcosahedronGeometry(r, 1));
+  add(g, ico(0.78), pick(mat.leaves), 0, 1.55, 0);
+  add(g, ico(0.6), pick(mat.leaves), 0.25, 2.15, 0.1);
+  add(g, ico(0.52), pick(mat.leaves), -0.3, 1.95, -0.2);
+  add(g, ico(0.45), pick(mat.leaves), 0.05, 2.55, -0.1);
+  g.scale.setScalar(s); g.rotation.y = rnd(0, 6.28);
+  return g;
+}
+function makeTrain() {
+  const g = new THREE.Group(), L = 28;
+  // locomotive at +x end
+  const lx = L / 2 - 3.6;
+  add(g, bx(7.2, 2.1, 1.75), paint(0xb3262d), lx, 1.55, 0);
+  add(g, bx(7.2, 0.35, 1.8), mat.black, lx, 0.45, 0);
+  add(g, bx(0.08, 0.7, 1.5), mat.glass, L / 2 + 0.01, 2.0, 0, false);
+  add(g, bx(6.6, 0.25, 1.55), paint(0x8f1d22), lx - 0.2, 2.72, 0);
+  add(g, bx(0.08, 0.3, 0.3), mat.head, L / 2 + 0.02, 1.0, 0, false);
+  add(g, bx(7.2, 0.18, 1.78), paint(0xf0c330), lx, 1.25, 0);
+  for (let i = 0; i < 3; i++) {
+    const wx = L / 2 - 7.4 - 3.5 - i * 6.9;
+    add(g, bx(6.6, 2.3, 1.75), paint(0x8a9099), wx, 1.65, 0);
+    add(g, bx(6.0, 0.5, 1.78), mat.glass, wx, 2.0, 0, false);
+    add(g, bx(6.6, 0.3, 1.6), mat.black, wx, 0.4, 0);
+  }
+  for (let x = -L / 2 + 1; x < L / 2; x += 2.3) for (const z of [-0.55, 0.55]) wheel(g, x, z, 0.3);
+  return g;
+}
+function makeChicken() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const torso = add(body, sph(0.4, 24, 18), mat.feather, 0, 0.58, 0.02); torso.scale.set(1, 0.92, 1.18);
+  const chest = add(body, sph(0.3, 20, 14), mat.feather, 0, 0.66, -0.26);
+  for (const [x, y, z, r] of [[0, 0.85, 0.42, 0.5], [0.09, 0.8, 0.45, 0.35], [-0.09, 0.8, 0.45, -0.35]]) {
+    const t = add(body, sph(0.16, 12, 10), mat.featherShade, x, y, z); t.scale.set(0.5, 1.2, 0.6); t.rotation.set(-0.5, 0, r * 0.5);
+  }
+  const wings = [];
+  for (const s of [-1, 1]) {
+    const piv = new THREE.Group(); piv.position.set(0.34 * s, 0.7, 0.02); body.add(piv);
+    const w = add(piv, sph(0.3, 16, 12), mat.featherShade, 0.02 * s, -0.12, 0.05); w.scale.set(0.3, 0.7, 1.05);
+    wings.push(piv);
+  }
+  const head = new THREE.Group(); head.position.set(0, 1.04, -0.32); body.add(head);
+  add(head, sph(0.22, 20, 16), mat.feather);
+  const beak = add(head, geo("beak", () => new THREE.ConeGeometry(0.075, 0.2, 10).rotateX(-Math.PI / 2)), mat.orange, 0, -0.02, -0.27);
+  add(head, sph(0.055, 10, 8), mat.red, 0, -0.13, -0.2).scale.set(0.8, 1.5, 0.8);       // wattle
+  for (const [y, z, r] of [[0.22, -0.08, 0.07], [0.25, 0.02, 0.08], [0.21, 0.11, 0.065]]) add(head, sph(r, 10, 8), mat.red, 0, y, z);
+  for (const s of [-1, 1]) add(head, sph(0.04, 10, 8), mat.eye, 0.16 * s, 0.04, -0.14);
+  const legs = [];
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Group(); leg.position.set(0.14 * s, 0.26, 0); body.add(leg);
+    add(leg, geo("legc", () => new THREE.CylinderGeometry(0.03, 0.035, 0.26, 6)), mat.orange, 0, -0.13, 0);
+    for (const a of [-0.5, 0, 0.5]) {
+      const toe = add(leg, bx(0.04, 0.03, 0.16), mat.orange, Math.sin(a) * 0.06, -0.25, -Math.cos(a) * 0.07);
+      toe.rotation.y = a;
+    }
+    legs.push(leg);
+  }
+  root.userData = { body, wings, head, legs };
+  return root;
+}
+
+// ================= audio =================
 let actx = null, muted = false;
 function beep(f, d, type = "square", vol = 0.05, slide = 0) {
   if (muted) return;
@@ -58,18 +327,22 @@ function beep(f, d, type = "square", vol = 0.05, slide = 0) {
   } catch (e) {}
 }
 
-// ---------- world ----------
-let rows, lastType, run, score, best = 0, state, cam, P, started, idle, deadT, cause, parts, shake;
-try { best = +localStorage.getItem("chickenBest") || 0; } catch (e) {}
+// ================= world =================
+const CAR_COLORS = [0xc0392b, 0x2a6fdb, 0xe6b422, 0x6c3fa0, 0xd9731a, 0xeeeeee, 0x1f9d7a, 0x222428, 0x8a8f96];
+let rows, lastType, run, score, best = 0, state = "title", cam, P, started, idle, deadT, cause, parts, shake, camMode = 0;
+let lowRow = 0;
+try { best = +localStorage.getItem("chickenBest3d") || 0; } catch (e) {}
+const chick = makeChicken(); chick.traverse(o => { if (o.isMesh) o.castShadow = true; });
+scene.add(chick);
 
-const CAR_COLORS = ["#e84a4a", "#3d8bff", "#f2c230", "#9b59d0", "#ee8a2b", "#f0f0f0", "#2fbf8f"];
+const tileX = tx => (tx - COLS / 2) * T; // tile coordinate -> world x
 
 function genRow(r) {
   let type;
   if (r < 4) type = "grass";
   else {
     const x = Math.random();
-    type = x < 0.28 ? "grass" : x < 0.68 ? "road" : x < 0.86 ? "river" : "rail";
+    type = x < 0.28 ? "grass" : x < 0.66 ? "road" : x < 0.86 ? "river" : "rail";
     const max = { grass: 2, road: 4, river: 3, rail: 2 };
     if (type === lastType && run >= max[type]) type = "grass";
     if (type === "grass" && lastType === "grass" && run >= 2) type = pick(["road", "river"]);
@@ -77,59 +350,110 @@ function genRow(r) {
   run = type === lastType ? run + 1 : 1; lastType = type;
   const row = { type, r, objs: [], trees: [] };
   if (type === "grass") {
-    const n = r < 2 ? 0 : Math.floor(rnd(1, 5));
-    const used = new Set();
+    const used = new Set(), n = r < 2 ? 0 : Math.floor(rnd(1, 5));
     for (let i = 0; i < n; i++) {
       const c = Math.floor(rnd(0, COLS));
       if (r < 4 && c >= 3 && c <= 5) continue;
-      if (r === 0 && c === 4) continue;
       used.add(c);
     }
     row.trees = [...used];
-    if (r < 4 && r > 0) { row.trees.push(0, COLS - 1); }
   } else if (type === "road" || type === "river") {
     const prev = rows[r - 1];
     row.dir = Math.random() < 0.5 ? 1 : -1;
     if (type === "river" && prev && prev.type === "river") row.dir = -prev.dir;
-    const lvl = Math.min(score * 0.03, 2);
-    row.speed = type === "road" ? rnd(1.8, 3.6) + lvl : rnd(1.0, 2.2);
-    let cur = -4;
-    while (cur < -4 + COLS + 8) {
+    const lvl = Math.min(score * 0.025, 1.8);
+    row.speed = type === "road" ? rnd(1.5, 3.0) + lvl : rnd(0.9, 1.9);
+    let cur = -M;
+    while (cur < COLS + M) {
       let w, kind, color;
       if (type === "road") {
-        kind = Math.random() < 0.25 ? "truck" : "car";
-        w = kind === "truck" ? 2.4 : 1.2; color = pick(CAR_COLORS);
-      } else { kind = "log"; w = pick([2, 2.5, 3]); color = "#8a5a2b"; }
+        kind = Math.random() < 0.22 ? "truck" : "car";
+        w = kind === "truck" ? 2.6 : 1.25; color = pick(CAR_COLORS);
+      } else { kind = "log"; w = pick([2, 2.5, 3]); }
       row.objs.push({ x: cur, w, kind, color });
-      cur += w + (type === "road" ? rnd(2.6, 6) : rnd(1.1, 2.3));
+      cur += w + (type === "road" ? rnd(2.8, 6.5) : rnd(1.1, 2.3));
     }
-    row.L = cur + 4;
-  } else if (type === "rail") {
+    row.L = cur + M;
+  } else {
     row.dir = Math.random() < 0.5 ? 1 : -1;
-    row.train = { x: -99, w: 14, state: "wait", timer: rnd(1, 3.5), speed: 24 };
+    row.train = { x: -99, w: 14, state: "wait", timer: rnd(1, 3.5), speed: 28 };
   }
+  buildRow(row);
   return row;
 }
+
+function buildRow(row) {
+  const g = new THREE.Group(); g.position.z = -row.r * T; row.g = g; scene.add(g);
+  const t = row.type;
+  const ground = add(g, groundGeo,
+    t === "grass" ? (row.r % 2 ? mat.grassA : mat.grassB) : t === "road" ? mat.road : t === "rail" ? mat.rail : mat.water,
+    0, t === "river" ? -0.78 : -0.5, 0, false);
+  ground.receiveShadow = true;
+  if (t === "road" && rows[row.r - 1] && rows[row.r - 1].type === "road") {
+    const d = add(g, dashGeo, mat.dash, 0, 0.012, T / 2, false); d.renderOrder = 1;
+  }
+  if (t === "grass") {
+    for (const c of row.trees) { const tr = makeTree(rnd(0.9, 1.15)); tr.position.set(tileX(c + 0.5), 0, rnd(-0.15, 0.15)); g.add(tr); }
+    for (let c = -M; c < COLS + M; c++) {
+      if (c >= 0 && c < COLS) continue;
+      if (Math.random() < (c === -1 || c === COLS ? 0.7 : 0.3)) {
+        const tr = makeTree(rnd(1.0, 1.6)); tr.position.set(tileX(c + 0.5) + rnd(-0.4, 0.4), 0, rnd(-0.4, 0.4)); g.add(tr);
+      }
+    }
+  } else if (t === "rail") {
+    for (const z of [-0.48, 0.48]) add(g, bx(GW, 0.14, 0.12), mat.steel, 0, 0.07, z);
+    row.lampMat = STD({ color: 0x330000, emissive: 0xff1a0a, emissiveIntensity: 0 });
+    for (const c of [-0.8, COLS + 0.8]) {
+      const x = tileX(c);
+      add(g, geo("pole", () => new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8)), mat.pole, x, 1.2, 0.85);
+      add(g, bx(0.9, 0.18, 0.06), mat.pole, x, 2.15, 0.85).rotation.z = 0.6;
+      add(g, bx(0.9, 0.18, 0.06), mat.pole, x, 2.15, 0.85).rotation.z = -0.6;
+      for (const s of [-0.25, 0.25]) add(g, sph(0.12), row.lampMat, x + s, 1.65, 0.8, false);
+      add(g, bx(0.7, 0.22, 0.08), mat.black, x, 1.65, 0.88);
+    }
+    row.train.m = makeTrain(); row.train.m.visible = false;
+    row.train.m.rotation.y = row.dir > 0 ? 0 : Math.PI; g.add(row.train.m);
+  } else if (t === "river") {
+    // muddy bank lips toward neighbours
+    add(g, bx(GW, 0.5, 0.12), mat.bank, 0, -0.32, T / 2 - 0.06, false);
+    add(g, bx(GW, 0.5, 0.12), mat.bank, 0, -0.32, -T / 2 + 0.06, false);
+  }
+  for (const o of row.objs) {
+    o.m = t === "road" ? (o.kind === "truck" ? makeTruck(o.w * T, o.color) : makeCar(o.w * T, o.color)) : makeLog(o.w * T - 0.15);
+    if (t === "road") o.m.rotation.y = row.dir > 0 ? 0 : Math.PI;
+    o.m.position.z = t === "road" ? (row.dir > 0 ? 0.1 : -0.1) : 0;
+    o.phase = Math.random() * 6;
+    g.add(o.m);
+  }
+}
 function getRow(r) {
-  while (rows.length <= r + 16) rows.push(genRow(rows.length));
+  while (rows.length <= r + AHEAD) rows.push(genRow(rows.length));
   return rows[r];
 }
 
 function reset() {
-  rows = []; lastType = null; run = 0; score = 0; started = false; idle = 0; deadT = 0;
-  cause = ""; parts = []; shake = 0; cam = 0;
+  if (rows) for (const row of rows) if (row.g && row.g.parent) scene.remove(row.g);
+  for (const p of parts || []) scene.remove(p.m);
+  rows = []; lastType = null; run = 0; score = 0; started = false; idle = 0; deadT = 0; lowRow = 0;
+  cause = ""; parts = []; shake = 0; cam = -2.4;
   getRow(0);
-  P = { x: 4, row: 0, fx: 4, fr: 0, tx: 4, tr: 0, t: 1, hop: false, q: null, alive: true, face: 1 };
+  P = { x: 4, row: 0, fx: 4, fr: 0, tx: 4, tr: 0, t: 1, hop: false, q: null, alive: true, yaw: 0, yawT: 0, y: 0 };
+  chick.scale.set(1, 1, 1); chick.visible = true;
+  camX = 0;
+  $("score").textContent = "0";
+  $("deathTint").style.opacity = 0;
 }
-reset(); state = "title";
 
-// ---------- input ----------
+// ================= input =================
+function startGame() {
+  if (state === "title") { state = "play"; $("title").classList.add("hide"); $("score").classList.remove("hide"); $("best").classList.remove("hide"); }
+}
 function hop(dx, dr) {
-  if (state === "title") { state = "play"; }
+  startGame();
   if (state !== "play" || !P.alive) return;
   if (P.hop) { P.q = [dx, dr]; return; }
-  let tx = clamp(Math.round(P.x + dx), 0, COLS - 1), tr = P.row + dr;
-  if (dx) P.face = dx;
+  const tx = clamp(Math.round(P.x + dx), 0, COLS - 1), tr = P.row + dr;
+  P.yawT = dx < 0 ? Math.PI / 2 : dx > 0 ? -Math.PI / 2 : dr < 0 ? Math.PI : 0;
   if (tr < 0) return;
   const target = getRow(tr);
   if (target.type === "grass" && target.trees.includes(tx)) { beep(120, 0.06, "square", 0.04); return; }
@@ -137,274 +461,207 @@ function hop(dx, dr) {
   P.fx = P.x; P.fr = P.row; P.tx = tx; P.tr = tr; P.t = 0; P.hop = true;
   idle = 0;
   if (dr > 0) started = true;
-  beep(dr > 0 ? 520 : 380, 0.09, "square", 0.05, 220);
+  beep(dr > 0 ? 520 : 380, 0.08, "square", 0.04, 220);
 }
+function retry() { if (state === "over" && deadT > 0.9) { reset(); state = "play"; $("over").classList.add("hide"); } }
 addEventListener("keydown", e => {
   const k = e.key;
   if (k === "m" || k === "M") { muted = !muted; return; }
-  if (state === "over") {
-    if (deadT > 0.7 && (k === " " || k === "Enter" || k.startsWith("Arrow"))) { reset(); state = "play"; }
-    return;
-  }
+  if (k === "c" || k === "C") { camMode = (camMode + 1) % 2; return; }
+  if (state === "over") { if (k === " " || k === "Enter" || k.startsWith("Arrow")) retry(); return; }
   const m = { ArrowUp: [0, 1], w: [0, 1], W: [0, 1], " ": [0, 1], ArrowDown: [0, -1], s: [0, -1], S: [0, -1],
               ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0] }[k];
   if (m) { e.preventDefault(); hop(m[0], m[1]); }
 });
-let tsx = 0, tsy = 0;
-cv.addEventListener("touchstart", e => { e.preventDefault(); tsx = e.touches[0].clientX; tsy = e.touches[0].clientY; }, { passive: false });
-cv.addEventListener("touchend", e => {
-  e.preventDefault();
-  const t = e.changedTouches[0], dx = t.clientX - tsx, dy = t.clientY - tsy;
-  tap(dx, dy);
-}, { passive: false });
-let mdx = 0, mdy = 0, mdown = false;
-cv.addEventListener("mousedown", e => { mdown = true; mdx = e.clientX; mdy = e.clientY; });
-addEventListener("mouseup", e => { if (mdown) { mdown = false; tap(e.clientX - mdx, e.clientY - mdy); } });
-function tap(dx, dy) {
-  if (state === "over") { if (deadT > 0.7) { reset(); state = "play"; } return; }
+let sx = 0, sy = 0, down = false;
+addEventListener("pointerdown", e => { down = true; sx = e.clientX; sy = e.clientY; });
+addEventListener("pointerup", e => {
+  if (!down) return; down = false;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (state === "over") return retry();
   if (Math.hypot(dx, dy) < 24) return hop(0, 1);
   if (Math.abs(dx) > Math.abs(dy)) hop(dx > 0 ? 1 : -1, 0); else hop(0, dy < 0 ? 1 : -1);
-}
+});
+addEventListener("touchmove", e => e.preventDefault(), { passive: false });
 
-// ---------- update ----------
+// ================= game logic =================
+function spawnParts(pos, color, n, size, up) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(bx(size, size * 0.4, size * 1.4), STD({ color, roughness: 0.8, transparent: true }));
+    m.position.copy(pos); m.castShadow = true; scene.add(m);
+    parts.push({ m, v: new THREE.Vector3(rnd(-3, 3), rnd(up * 0.5, up), rnd(-3, 3)), spin: new THREE.Vector3(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)), life: rnd(1, 1.8) });
+  }
+}
 function die(c) {
   if (!P.alive) return;
-  P.alive = false; cause = c; state = "over"; deadT = 0; shake = 0.25;
-  if (score > best) { best = score; try { localStorage.setItem("chickenBest", best); } catch (e) {} }
-  const sx = P.x * T + T / 2, sy = rowY(P.hop ? P.fr + (P.tr - P.fr) * P.t : P.row) + T / 2;
-  const col = c === "drown" ? "#bfe6ff" : "#ffffff";
-  for (let i = 0; i < 16; i++)
-    parts.push({ x: sx, y: sy, vx: rnd(-140, 140), vy: rnd(-220, -40), life: rnd(0.5, 1), c: i % 5 ? col : "#e03b3b" });
-  beep(c === "drown" ? 300 : 160, 0.4, "sawtooth", 0.07, -200);
-}
-function rowY(r) { return H - (r - cam + 1) * T; }
-
-function update(dt) {
-  if (state === "play" || state === "over") {
-    // world movement
-    const lo = Math.max(0, Math.floor(cam) - 1), hi = Math.floor(cam) + VROWS + 2;
-    for (let r = lo; r <= hi; r++) {
-      const row = getRow(r);
-      if (row.objs.length) for (const o of row.objs) {
-        o.x += row.dir * row.speed * dt;
-        if (row.dir > 0 && o.x >= -4 + row.L) o.x -= row.L;
-        if (row.dir < 0 && o.x < -4) o.x += row.L;
-      }
-      if (row.train) {
-        const tr = row.train;
-        tr.timer -= dt;
-        if (tr.state === "wait" && tr.timer <= 0) { tr.state = "warn"; tr.timer = 1.3; beep(900, 0.1, "square", 0.03); }
-        else if (tr.state === "warn" && tr.timer <= 0) { tr.state = "pass"; tr.x = row.dir > 0 ? -tr.w - 1 : COLS + 1; beep(110, 0.7, "sawtooth", 0.05); }
-        else if (tr.state === "pass") {
-          tr.x += row.dir * tr.speed * dt;
-          if (tr.x > COLS + 2 + tr.w || tr.x < -tr.w - 20) { tr.state = "wait"; tr.timer = rnd(2, 5); tr.x = -99; }
-        }
-        if (tr.state === "warn" && Math.floor(tr.timer * 6) !== tr._b) { tr._b = Math.floor(tr.timer * 6); if (tr._b % 2) beep(900, 0.05, "square", 0.02); }
-      }
-    }
-  }
-  if (state === "play" && P.alive) {
-    // hop
-    if (P.hop) {
-      P.t += dt / 0.11;
-      if (P.t >= 1) {
-        P.t = 1; P.hop = false; P.x = P.tx; P.row = P.tr;
-        if (P.row > score) { score = P.row; }
-        const row = getRow(P.row);
-        if (row.type === "river" && !logUnder(row)) { P.x = P.tx; die("drown"); }
-        if (P.q && P.alive) { const q = P.q; P.q = null; hop(q[0], q[1]); }
-      }
-    }
-    if (P.alive) {
-      const vr = P.hop ? Math.round(P.fr + (P.tr - P.fr) * P.t) : P.row;
-      const vx = P.hop ? P.fx + (P.tx - P.fx) * P.t : P.x;
-      const row = getRow(vr);
-      if (row.type === "river" && !P.hop) {
-        const lg = logUnder(row);
-        if (!lg) die("drown");
-        else { P.x += row.dir * row.speed * dt; if (P.x < -0.6 || P.x > COLS - 0.4) die("drown"); }
-      } else if (row.type === "road") {
-        for (const o of row.objs) if (vx + 0.2 < o.x + o.w && vx + 0.8 > o.x) { die("squash"); break; }
-      } else if (row.type === "rail" && row.train.state === "pass") {
-        const tr = row.train;
-        if (vx + 0.2 < tr.x + tr.w && vx + 0.8 > tr.x) die("squash");
-      }
-      // idle eagle
-      idle += dt;
-      if (idle > 9 && started) die("eagle");
-    }
-    // camera
-    const auto = started ? 0.28 + Math.min(score * 0.004, 0.5) : 0;
-    const prow = P.hop ? P.fr + (P.tr - P.fr) * P.t : P.row;
-    cam = Math.max(cam + auto * dt, cam + (prow - 3.2 - cam) * Math.min(1, dt * 5));
-    if (prow < cam - 0.2 && P.alive) die("eagle");
-  }
-  if (state === "over") {
-    deadT += dt;
-    cam += ((P.row - 3.2) - cam) * Math.min(1, dt * 2) * (cam < P.row - 3.2 ? 1 : 0);
-  }
-  if (shake > 0) shake -= dt;
-  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.life -= dt; }
-  parts = parts.filter(p => p.life > 0);
+  P.alive = false; cause = c; state = "over"; deadT = 0; shake = 0.35;
+  if (score > best) { best = score; try { localStorage.setItem("chickenBest3d", best); } catch (e) {} }
+  const pos = chick.position.clone(); pos.y += 0.6;
+  if (c === "drown") { spawnParts(pos, 0xbfe4ff, 22, 0.12, 6); beep(300, 0.45, "sawtooth", 0.06, -200); }
+  else { spawnParts(pos, 0xffffff, 18, 0.14, 5); spawnParts(pos, 0xd42a20, 4, 0.1, 4); beep(160, 0.45, "sawtooth", 0.07, -100); }
+  $("deathTint").style.opacity = 1;
 }
 function logUnder(row) {
   const c = P.x + 0.5;
   for (const o of row.objs) if (c > o.x - 0.05 && c < o.x + o.w + 0.05) return o;
   return null;
 }
+const baseY = (row) => row.type === "river" ? 0.38 : 0;
 
-// ---------- draw ----------
-function drawTree(c, y) {
-  const x = c * T;
-  ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(x + 8, y + 24, T - 16, 22);
-  box(x + 21, y + 18, 14, 14, 14, "#7a4b22");
-  box(x + 8, y + 12, T - 16, T - 24, 30, "#2d8a34");
-  box(x + 15, y + 12, T - 30, T - 34, 20, "#3aa443");
-}
-function drawCar(o, row, y) {
-  const x = o.x * T, w = o.w * T;
-  ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(x + 2, y + 18, w - 2, 30);
-  if (o.kind === "truck") {
-    const cabW = T * 0.9, front = row.dir > 0;
-    box(front ? x : x + cabW, y + 12, w - cabW, T - 22, 26, "#dcdcdc");
-    box(front ? x + w - cabW : x, y + 12, cabW, T - 22, 20, o.color);
-    box(front ? x + w - cabW * 0.45 : x + cabW * 0.05, y + 14, cabW * 0.4, T - 28, 16, "#a8d8f5");
-  } else {
-    box(x, y + 12, w, T - 22, 14, o.color);
-    box(x + w * 0.22, y + 14, w * 0.56, T - 28, 24, shade(o.color, 0.1));
-    ctx.fillStyle = "#cfeaff"; ctx.fillRect(x + w * 0.26, y + 14 + (T - 28) - 24 + (T-28), w * 0.48, 0);
-  }
-  ctx.fillStyle = "#ffe88a";
-  const hx = row.dir > 0 ? x + w - 4 : x;
-  ctx.fillRect(hx, y + T - 28, 4, 5);
-}
-function drawLog(o, y) {
-  const x = o.x * T, w = o.w * T;
-  ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(x + 2, y + 12, w, T - 18);
-  box(x, y + 10, w, T - 20, 8, "#8a5a2b");
-  ctx.fillStyle = "#a9773f";
-  for (let i = 8; i < w - 4; i += 18) ctx.fillRect(x + i, y + T - 20, 8, 3);
-}
-function drawChicken(cx, cy, hopY, squash, sink) {
-  // cx,cy: tile top-left screen coords
-  const px = cx + T * 0.2, py = cy + T * 0.25, w = T * 0.6, d = T * 0.5;
-  ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(px + 2, py + 6, w, d);
-  let h = squash ? 5 : 24;
-  const yy = py + d * 0.4 - hopY + (sink ? 10 : 0);
-  if (squash) { box(px - 6, yy + 6, w + 12, d + 4, h, "#fafafa"); return; }
-  box(px, yy, w, d, h, "#fafafa");                              // body
-  box(px - 4, yy - 6, 5, d - 8, 10, "#e8e8e8");                 // wing L
-  box(px + w - 1, yy - 6, 5, d - 8, 10, "#e8e8e8");             // wing R
-  box(px + w * 0.38, yy - h, w * 0.24, 6, 8, "#e03b3b");        // comb
-  box(px + w * 0.32, yy + d - 12, w * 0.36, 7, 5, "#ff9f1c");   // beak
-  ctx.fillStyle = "#222";
-  ctx.fillRect(px + w * 0.2, yy - h + d + 3, 5, 6);
-  ctx.fillRect(px + w * 0.8 - 5, yy - h + d + 3, 5, 6);
-  ctx.fillStyle = "#ff9f1c";                                    // feet
-  ctx.fillRect(px + 5, yy + d + 1, 6, 4); ctx.fillRect(px + w - 11, yy + d + 1, 6, 4);
-}
-function drawRowBase(row, y, t) {
-  const r = row.r;
-  if (row.type === "grass") {
-    ctx.fillStyle = r % 2 ? "#6cbf46" : "#62b43e"; ctx.fillRect(0, y, W, T);
-  } else if (row.type === "road") {
-    ctx.fillStyle = "#4a4d55"; ctx.fillRect(0, y, W, T);
-    ctx.fillStyle = "rgba(255,255,255,.55)";
-    const nxt = rows[r + 1];
-    if (nxt && nxt.type === "road") for (let x = 6; x < W; x += 56) ctx.fillRect(x, y + T - 2, 28, 4);
-  } else if (row.type === "river") {
-    ctx.fillStyle = "#3e9be0"; ctx.fillRect(0, y, W, T);
-    ctx.fillStyle = "rgba(255,255,255,.22)";
-    for (let i = 0; i < 6; i++) {
-      const x = ((i * 97 + r * 41 + t * 18 * (row.dir || 1)) % (W + 40) + W + 40) % (W + 40) - 20;
-      ctx.fillRect(x, y + 10 + (i * 13 + r * 7) % 34, 26, 4);
+function updateWorld(dt, time) {
+  const lo = Math.max(lowRow, Math.floor(cam) - 2), hi = Math.floor(cam) + AHEAD;
+  for (let r = lo; r <= hi; r++) {
+    const row = getRow(r);
+    for (const o of row.objs) {
+      o.x += row.dir * row.speed * dt;
+      if (row.dir > 0 && o.x >= -M + row.L) o.x -= row.L;
+      if (row.dir < 0 && o.x < -M) o.x += row.L;
+      o.m.position.x = tileX(o.x + o.w / 2);
+      if (row.type === "river") { o.m.position.y = -0.04 + Math.sin(time * 2 + o.phase) * 0.03; o.m.rotation.x = Math.sin(time * 1.3 + o.phase) * 0.03; }
     }
-  } else {
-    ctx.fillStyle = "#8b7a63"; ctx.fillRect(0, y, W, T);
-    ctx.fillStyle = "#5e4630";
-    for (let x = 4; x < W; x += 18) ctx.fillRect(x, y + 8, 8, T - 16);
-    ctx.fillStyle = "#c9ced6"; ctx.fillRect(0, y + 16, W, 4); ctx.fillRect(0, y + T - 20, W, 4);
-  }
-}
-function drawRowObjs(row, y, t) {
-  if (row.type === "grass") for (const c of row.trees) drawTree(c, y);
-  else if (row.type === "road") for (const o of row.objs) drawCar(o, row, y);
-  else if (row.type === "river") for (const o of row.objs) drawLog(o, y);
-  else if (row.type === "rail") {
     const tr = row.train;
-    if (tr.state === "warn" && Math.floor(t * 8) % 2 === 0) {
-      ctx.fillStyle = "#ff3b3b"; ctx.fillRect(4, y + 2, 14, 14); ctx.fillRect(W - 18, y + 2, 14, 14);
-    } else if (tr.state !== "wait") { ctx.fillStyle = "#6b1f1f"; ctx.fillRect(4, y + 2, 14, 14); ctx.fillRect(W - 18, y + 2, 14, 14); }
-    if (tr.state === "pass") {
-      const x = tr.x * T, w = tr.w * T;
-      ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(x, y + 16, w, 34);
-      box(x, y + 8, w, T - 16, 34, "#4b5563");
-      ctx.fillStyle = "#ffd96b";
-      for (let i = 14; i < w - 20; i += 38) ctx.fillRect(x + i, y + 18, 20, 10);
-      box(row.dir > 0 ? x + w - 60 : x, y + 8, 60, T - 16, 40, "#c0392b");
+    if (tr) {
+      tr.timer -= dt;
+      if (tr.state === "wait" && tr.timer <= 0) { tr.state = "warn"; tr.timer = 1.6; }
+      else if (tr.state === "warn" && tr.timer <= 0) {
+        tr.state = "pass"; tr.x = row.dir > 0 ? -tr.w - 12 : COLS + 12;
+        if (Math.abs(r - P.row) < 8) beep(110, 0.9, "sawtooth", 0.05, 40);
+      } else if (tr.state === "pass") {
+        tr.x += row.dir * tr.speed * dt;
+        if (tr.x > COLS + 14 || tr.x < -tr.w - 14) { tr.state = "wait"; tr.timer = rnd(2, 5); }
+      }
+      tr.m.visible = tr.state === "pass";
+      tr.m.position.x = tileX(tr.x + tr.w / 2);
+      const on = tr.state === "warn" || tr.state === "pass";
+      const blink = Math.floor(time * 6) % 2;
+      row.lampMat.emissiveIntensity = on ? (blink ? 3 : 0.1) : 0;
+      if (tr.state === "warn" && Math.abs(r - P.row) < 6 && blink !== tr._b) { tr._b = blink; if (blink) beep(880, 0.06, "square", 0.02); }
     }
   }
+  // recycle rows far behind
+  while (lowRow < Math.floor(cam) - 6) { const row = rows[lowRow]; if (row && row.g) scene.remove(row.g); lowRow++; }
+  waterTex.offset.x = (time * 0.03) % 1;
 }
 
-function draw(t) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#5aa43c"; ctx.fillRect(0, 0, W, H);
-  if (shake > 0) ctx.translate(rnd(-4, 4), rnd(-4, 4));
-  const rlo = Math.max(0, Math.floor(cam) - 1), rhi = Math.floor(cam) + VROWS + 2;
-  for (let r = rlo; r <= rhi; r++) drawRowBase(getRow(r), rowY(r), t);
-  const prow = P.hop ? P.fr + (P.tr - P.fr) * P.t : P.row;
-  const pdraw = Math.round(prow);
-  for (let r = rhi; r >= rlo; r--) {
-    const row = getRow(r), y = rowY(r);
-    drawRowObjs(row, y, t);
-    if (r === pdraw && (P.alive || deadT < 0.25 || cause === "squash")) {
-      const vx = P.hop ? P.fx + (P.tx - P.fx) * P.t : P.x;
-      const hopY = P.hop ? Math.sin(P.t * Math.PI) * 18 : 0;
-      const y2 = rowY(prow);
-      const drown = !P.alive && cause === "drown";
-      if (!(drown && deadT > 0.35)) drawChicken(vx * T, y2, hopY, !P.alive && cause === "squash", drown);
+function update(dt, time) {
+  getRow(Math.floor(cam) + AHEAD);
+  if (state !== "title") updateWorld(dt, time); else updateWorld(dt * 0.6, time);
+  const U = chick.userData;
+  if (state === "play" && P.alive) {
+    if (P.hop) {
+      P.t += dt / 0.13;
+      if (P.t >= 1) {
+        P.t = 1; P.hop = false; P.x = P.tx; P.row = P.tr;
+        if (P.row > score) { score = P.row; $("score").textContent = score; }
+        const row = getRow(P.row);
+        if (row.type === "river" && !logUnder(row)) die("drown");
+        if (P.q && P.alive) { const q = P.q; P.q = null; hop(q[0], q[1]); }
+      }
+    }
+    if (P.alive) {
+      const vr = P.hop ? Math.round(lerp(P.fr, P.tr, P.t)) : P.row;
+      const vx = P.hop ? lerp(P.fx, P.tx, P.t) : P.x;
+      const row = getRow(vr);
+      if (row.type === "river" && !P.hop) {
+        const lg = logUnder(row);
+        if (!lg) die("drown");
+        else { P.x += row.dir * row.speed * dt; if (P.x < -0.6 || P.x > COLS - 0.4) die("drown"); }
+      } else if (row.type === "road") {
+        for (const o of row.objs) if (vx + 0.22 < o.x + o.w && vx + 0.78 > o.x) { die("squash"); break; }
+      } else if (row.type === "rail" && row.train.state === "pass") {
+        const tr = row.train;
+        if (vx + 0.2 < tr.x + tr.w && vx + 0.8 > tr.x) die("train");
+      }
+      idle += dt;
+      if (idle > 10 && started) die("eagle");
+    }
+    const auto = started ? 0.2 + Math.min(score * 0.003, 0.4) : 0;
+    const prow = P.hop ? lerp(P.fr, P.tr, P.t) : P.row;
+    cam = Math.max(cam + auto * dt, cam + (prow - 2.4 - cam) * Math.min(1, dt * 5));
+    if (prow < cam + 0.9 && P.alive) die("eagle");
+  }
+  if (state === "over") {
+    deadT += dt;
+    if (deadT > 0.9 && $("over").classList.contains("hide")) {
+      $("over").classList.remove("hide");
+      $("wasted").textContent = { squash: "WASTED", train: "WASTED", drown: "DROWNED", eagle: "SNATCHED" }[cause] || "WASTED";
+      $("overInfo").innerHTML = `Score <b>${score}</b> &nbsp;·&nbsp; ${score >= best && score > 0 ? "<b>NEW BEST!</b>" : "Best " + best}`;
     }
   }
-  for (const p of parts) { ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 6, 6); }
-  ctx.globalAlpha = 1;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  hud(t);
-}
-function text(s, x, y, size, color = "#fff", align = "center") {
-  ctx.font = "900 " + size + "px 'Trebuchet MS',system-ui,sans-serif";
-  ctx.textAlign = align; ctx.lineWidth = size / 5; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineJoin = "round";
-  ctx.strokeText(s, x, y); ctx.fillStyle = color; ctx.fillText(s, x, y);
-}
-function hud(t) {
-  if (state !== "title") text(String(score), W / 2, 56, 52);
-  if (state === "title") {
-    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, 0, W, H);
-    text("CHICKEN", W / 2, 170, 70, "#fff7d6"); text("CROSS", W / 2, 235, 70, "#ffd24a");
-    text("Tap / ↑ / Space to hop", W / 2, 330, 24);
-    text("Swipe or arrow keys / WASD to move", W / 2, 362, 18);
-    text("Don't get squashed, drown, or dawdle!", W / 2, 392, 18);
-    if (Math.floor(t * 2) % 2) text("PRESS TO START", W / 2, 470, 30, "#9dff7a");
-    if (best) text("Best: " + best, W / 2, 520, 22, "#ffd24a");
-  } else if (state === "over" && deadT > 0.5) {
-    ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, W, H);
-    const msg = { squash: "SQUASHED!", drown: "SPLASH!", eagle: "SNATCHED!" }[cause] || "GAME OVER";
-    text(msg, W / 2, 200, 56, "#ff6b6b");
-    text("Score  " + score, W / 2, 285, 38);
-    text(score >= best && score > 0 ? "NEW BEST!" : "Best  " + best, W / 2, 335, 28, "#ffd24a");
-    if (deadT > 0.7 && Math.floor(t * 2) % 2) text("TAP / SPACE TO RETRY", W / 2, 420, 24, "#9dff7a");
+  $("best").textContent = "BEST " + Math.max(best, score);
+
+  // ---- chicken pose ----
+  const prow = P.hop ? lerp(P.fr, P.tr, P.t) : P.row;
+  const vx = P.hop ? lerp(P.fx, P.tx, P.t) : P.x;
+  const fromRow = getRow(P.fr), toRow = getRow(P.hop ? P.tr : P.row);
+  let by = P.hop ? lerp(baseY(fromRow), baseY(toRow), P.t) : baseY(toRow);
+  if (!P.hop && toRow.type === "river") { const lg = logUnder(toRow); if (lg) by = lg.m.position.y + 0.42; }
+  const hopY = P.hop ? Math.sin(P.t * Math.PI) * 0.75 : 0;
+  let dyaw = ((P.yawT - P.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  P.yaw += dyaw * Math.min(1, dt * 18);
+  chick.rotation.y = P.yaw;
+  chick.position.set(tileX(vx + 0.5), by + hopY, -prow * T);
+  const st = P.hop ? Math.sin(P.t * Math.PI) : 0;
+  U.body.scale.set(1 - st * 0.08, 1 + st * 0.14 + Math.sin(time * 3) * 0.012, 1 - st * 0.08);
+  U.wings[0].rotation.z = -st * 0.9; U.wings[1].rotation.z = st * 0.9;
+  U.legs.forEach((l, i) => l.rotation.x = P.hop ? Math.sin(P.t * Math.PI * 2 + i * Math.PI) * 0.6 : 0);
+  U.head.rotation.y = P.hop ? 0 : Math.sin(time * 0.9) * 0.35 * (Math.sin(time * 0.37) > 0.3 ? 1 : 0);
+  U.head.rotation.x = Math.max(0, Math.sin(time * 1.7)) * 0.15;
+  if (!P.alive) {
+    if (cause === "squash" || cause === "train") { chick.scale.set(1.35, 0.12, 1.35); chick.position.y = 0.02; }
+    else if (cause === "drown") { chick.position.y = by - Math.min(deadT * 2, 1.5); }
+    else if (cause === "eagle") { chick.position.y = by + deadT * deadT * 14; chick.rotation.z = Math.sin(deadT * 20) * 0.3; }
   }
+  // particles
+  for (const p of parts) {
+    p.v.y -= 14 * dt; p.m.position.addScaledVector(p.v, dt);
+    if (p.m.position.y < 0.05) { p.m.position.y = 0.05; p.v.set(p.v.x * 0.5, 0, p.v.z * 0.5); }
+    p.m.rotation.x += p.spin.x * dt; p.m.rotation.y += p.spin.y * dt;
+    p.life -= dt; p.m.material.opacity = clamp(p.life * 2, 0, 1);
+  }
+  parts = parts.filter(p => { if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); return false; } return true; });
+
+  // ---- camera (third-person chase) ----
+  const px = chick.position.x;
+  camX += (px - camX) * Math.min(1, dt * 4);
+  const camZ = -cam * T;
+  const tilt = state === "title" ? 0 : 0;
+  const ch = camMode === 0 ? 3.5 : 7.5, back = camMode === 0 ? 1.0 : 3.0, look = camMode === 0 ? 7.5 : 8;
+  const tPos = new THREE.Vector3(camX * 0.9, ch, camZ + back);
+  if (state === "title") { tPos.set(Math.sin(time * 0.25) * 4, 2.2 + Math.sin(time * 0.4) * 0.3, 3.5); }
+  camera.position.lerp(tPos, Math.min(1, dt * (state === "title" ? 1.5 : 6)));
+  if (shake > 0) { shake -= dt; camera.position.x += rnd(-1, 1) * shake * 0.6; camera.position.y += rnd(-1, 1) * shake * 0.6; }
+  const lookAt = state === "title" ? new THREE.Vector3(0, 0.8, -0.5)
+    : new THREE.Vector3(camX, 0.6, camZ - look + (camMode ? 2 : 0));
+  camera.lookAt(lookAt);
+  sky.position.copy(camera.position);
+  sun.target.position.set(px, 0, -prow * T - 6);
+  sun.position.copy(sun.target.position).add(SUN_OFF);
 }
 
+let camX = 0;
+// static meadow behind the start line
+{
+  const g = new THREE.Group(); scene.add(g);
+  const m = add(g, new THREE.BoxGeometry(GW, 1, 30), STD({ map: grassTex.clone(), roughness: 0.95 }), 0, -0.5, T / 2 + 15, false);
+  m.material.map.repeat.set(GW / 2, 15); m.material.map.needsUpdate = true;
+  for (let i = 0; i < 70; i++) {
+    const x = rnd(-40, 40), z = rnd(T, 30);
+    if (Math.abs(x) < 3 && z < 8) continue;
+    const tr = makeTree(rnd(1, 1.6)); tr.position.set(x, 0, z); g.add(tr);
+  }
+}
+reset();
+$("titleBest").textContent = best ? "Best: " + best : "";
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05); last = now;
-  update(dt); draw(now / 1000);
+  update(dt, now / 1000);
+  renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-
-// test hook
-window.__game = { get state() { return state; }, get score() { return score; }, hop, die: () => die("squash") };
+window.__game = { get state() { return state; }, get score() { return score; }, hop, setCam: m => camMode = m };
 })();
 </script>
 </body>

@@ -1,5 +1,7 @@
 # Chicken Cross
 
-A blocky, voxel-style road-crossing game. Hop forward, dodge cars, trucks and trains, and ride logs across rivers. One HTML file, no dependencies.
+A 3D road-crossing game with a third-person chase camera. Hop forward, dodge cars, trucks and trains, and ride logs across rivers. Built with Three.js (vendored in `lib/`), real-time shadows, fog and a golden-hour sky.
 
-**Controls:** arrow keys / WASD / Space, or swipe and tap on mobile. `M` mutes.
+**Play:** https://jamalxcode.github.io/crossyroad/
+
+**Controls:** arrow keys / WASD / Space, or swipe and tap on mobile. `C` switches between the chase cam and a high cam. `M` mutes.
