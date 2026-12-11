@@ -37,7 +37,7 @@
 <div id="title" class="ui"><div class="panel">
   <h1>CHICKEN<br><span>CROSS</span></h1>
   <div class="sub">Tap / ↑ / Space to hop · Swipe or arrows to move<br>Dodge traffic, ride the logs, beat the train.</div>
-  <div class="blink">PRESS TO START</div>
+  <div class="blink" id="startMsg">LOADING…</div>
   <div class="sub" id="titleBest"></div>
 </div></div>
 <div id="over" class="ui hide">
@@ -46,6 +46,7 @@
   <div class="blink" id="retry">TAP / SPACE TO RETRY</div>
 </div>
 <script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
 <script>
 (() => {
 "use strict";
@@ -312,6 +313,44 @@ function makeChicken() {
   return root;
 }
 
+// ================= glTF vehicle models (Kenney Car Kit, CC0) =================
+const CARS = ["sedan", "sedan-sports", "hatchback-sports", "suv", "suv-luxury", "taxi", "police", "van", "ambulance"];
+const TRUCKS = ["truck", "delivery", "garbage-truck", "firetruck"];
+const CAR_MODELS = {};
+function prepVehicle(s) {
+  s.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
+      if (o.material) { o.material.roughness = 0.42; o.material.metalness = 0.18; }
+    }
+  });
+  const root = new THREE.Group(); root.add(s);
+  s.rotation.y = Math.PI / 2;                 // model length runs along z -> turn it to x (front to +x)
+  root.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(s), size = box.getSize(new THREE.Vector3());
+  s.scale.setScalar(1.3 / size.z);            // normalise width to 1.3 world units
+  root.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(s);
+  const c = box.getCenter(new THREE.Vector3());
+  s.position.set(-c.x, -box.min.y, -c.z);
+  root.updateMatrixWorld(true);
+  return { root, len: new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).x };
+}
+function loadModels() {
+  if (!THREE.GLTFLoader) return Promise.resolve();
+  const L = new THREE.GLTFLoader();
+  return Promise.all([...CARS, ...TRUCKS].map(n => new Promise(res =>
+    L.load(`models/cars/${n}.glb`, g => { CAR_MODELS[n] = prepVehicle(g.scene); res(); }, undefined, () => res()))));
+}
+function makeVehicle(o) {
+  const t = CAR_MODELS[o.kind];
+  if (!t) return TRUCKS.includes(o.kind) ? makeTruck(o.w * T, o.color) : makeCar(o.w * T, o.color);
+  const m = t.root.clone(true);
+  m.userData.wheels = [];
+  m.traverse(n => { if (n.name && n.name.startsWith("wheel")) m.userData.wheels.push(n); });
+  return m;
+}
+
 // ================= audio =================
 let actx = null, muted = false;
 function beep(f, d, type = "square", vol = 0.05, slide = 0) {
@@ -367,8 +406,9 @@ function genRow(r) {
     while (cur < COLS + M) {
       let w, kind, color;
       if (type === "road") {
-        kind = Math.random() < 0.22 ? "truck" : "car";
-        w = kind === "truck" ? 2.6 : 1.25; color = pick(CAR_COLORS);
+        const big = Math.random() < 0.22;
+        kind = pick(big ? TRUCKS : CARS);
+        w = CAR_MODELS[kind] ? CAR_MODELS[kind].len / T : (big ? 2.6 : 1.25); color = pick(CAR_COLORS);
       } else { kind = "log"; w = pick([2, 2.5, 3]); }
       row.objs.push({ x: cur, w, kind, color });
       cur += w + (type === "road" ? rnd(2.8, 6.5) : rnd(1.1, 2.3));
@@ -419,7 +459,7 @@ function buildRow(row) {
     add(g, bx(GW, 0.5, 0.12), mat.bank, 0, -0.32, -T / 2 + 0.06, false);
   }
   for (const o of row.objs) {
-    o.m = t === "road" ? (o.kind === "truck" ? makeTruck(o.w * T, o.color) : makeCar(o.w * T, o.color)) : makeLog(o.w * T - 0.15);
+    o.m = t === "road" ? makeVehicle(o) : makeLog(o.w * T - 0.15);
     if (t === "road") o.m.rotation.y = row.dir > 0 ? 0 : Math.PI;
     o.m.position.z = t === "road" ? (row.dir > 0 ? 0.1 : -0.1) : 0;
     o.phase = Math.random() * 6;
@@ -448,7 +488,9 @@ function reset() {
 function startGame() {
   if (state === "title") { state = "play"; $("title").classList.add("hide"); $("score").classList.remove("hide"); $("best").classList.remove("hide"); }
 }
+let ready = false;
 function hop(dx, dr) {
+  if (!ready) return;
   startGame();
   if (state !== "play" || !P.alive) return;
   if (P.hop) { P.q = [dx, dr]; return; }
@@ -517,6 +559,7 @@ function updateWorld(dt, time) {
       if (row.dir > 0 && o.x >= -M + row.L) o.x -= row.L;
       if (row.dir < 0 && o.x < -M) o.x += row.L;
       o.m.position.x = tileX(o.x + o.w / 2);
+      if (o.m.userData.wheels) for (const w of o.m.userData.wheels) w.rotation.x += row.speed * T * dt / 0.12;
       if (row.type === "river") { o.m.position.y = -0.04 + Math.sin(time * 2 + o.phase) * 0.03; o.m.rotation.x = Math.sin(time * 1.3 + o.phase) * 0.03; }
     }
     const tr = row.train;
@@ -651,7 +694,6 @@ let camX = 0;
     const tr = makeTree(rnd(1, 1.6)); tr.position.set(x, 0, z); g.add(tr);
   }
 }
-reset();
 $("titleBest").textContent = best ? "Best: " + best : "";
 let last = performance.now();
 function frame(now) {
@@ -660,7 +702,11 @@ function frame(now) {
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+loadModels().then(() => {
+  reset(); ready = true;
+  $("startMsg").textContent = "PRESS TO START";
+  requestAnimationFrame(frame);
+});
 window.__game = { get state() { return state; }, get score() { return score; }, hop, setCam: m => camMode = m };
 })();
 </script>
