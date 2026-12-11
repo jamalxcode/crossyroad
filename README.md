@@ -2,7 +2,9 @@
 
 A 3D road-crossing game with a third-person chase camera. Hop forward, dodge cars, trucks and trains, and ride logs across rivers. Built with Three.js (vendored in `lib/`), real-time shadows, fog and a golden-hour sky.
 
-Vehicle models: [Car Kit](https://kenney.nl/assets/car-kit) by Kenney, CC0 (see `models/cars/`).
+Models (all CC0):
+- Vehicles: [Car Kit](https://kenney.nl/assets/car-kit) by Kenney (`models/cars/`)
+- Hen: [Chicken (animated)](https://opengameart.org/content/chicken-animated) by Čestmír Dammer, texture derived from photos by Rick Hoppmann; converted to GLB with Blender (`models/chicken/`)
 
 **Play:** https://jamalxcode.github.io/crossyroad/
 
