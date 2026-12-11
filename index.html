@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Chicken Cross</title>
+<style>
+  html,body{margin:0;height:100%;background:#5aa43c;overflow:hidden;touch-action:none;
+    font-family:"Trebuchet MS",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+  body{display:flex;align-items:center;justify-content:center}
+  canvas{display:block;image-rendering:pixelated;box-shadow:0 0 40px rgba(0,0,0,.35)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+"use strict";
+const COLS = 9, T = 56, VROWS = 12;
+const W = COLS * T, H = VROWS * T;
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+cv.width = W * dpr; cv.height = H * dpr;
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
+}
+addEventListener("resize", fit); fit();
+
+// ---------- helpers ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = c => clamp(Math.round(c + 255 * amt), 0, 255);
+  return "rgb(" + f(n >> 16) + "," + f((n >> 8) & 255) + "," + f(n & 255) + ")";
+}
+// voxel-ish box: footprint (x,y,w,d) extruded up by h
+function box(x, y, w, d, h, c) {
+  ctx.fillStyle = shade(c, -0.18); ctx.fillRect(x, y - h + d, w, h);
+  ctx.fillStyle = c; ctx.fillRect(x, y - h, w, d);
+  ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(x, y - h, w, 2);
+}
+
+// ---------- audio ----------
+let actx = null, muted = false;
+function beep(f, d, type = "square", vol = 0.05, slide = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, actx.currentTime);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), actx.currentTime + d);
+    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d);
+    o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + d);
+  } catch (e) {}
+}
+
+// ---------- world ----------
+let rows, lastType, run, score, best = 0, state, cam, P, started, idle, deadT, cause, parts, shake;
+try { best = +localStorage.getItem("chickenBest") || 0; } catch (e) {}
+
+const CAR_COLORS = ["#e84a4a", "#3d8bff", "#f2c230", "#9b59d0", "#ee8a2b", "#f0f0f0", "#2fbf8f"];
+
+function genRow(r) {
+  let type;
+  if (r < 4) type = "grass";
+  else {
+    const x = Math.random();
+    type = x < 0.28 ? "grass" : x < 0.68 ? "road" : x < 0.86 ? "river" : "rail";
+    const max = { grass: 2, road: 4, river: 3, rail: 2 };
+    if (type === lastType && run >= max[type]) type = "grass";
+    if (type === "grass" && lastType === "grass" && run >= 2) type = pick(["road", "river"]);
+  }
+  run = type === lastType ? run + 1 : 1; lastType = type;
+  const row = { type, r, objs: [], trees: [] };
+  if (type === "grass") {
+    const n = r < 2 ? 0 : Math.floor(rnd(1, 5));
+    const used = new Set();
+    for (let i = 0; i < n; i++) {
+      const c = Math.floor(rnd(0, COLS));
+      if (r < 4 && c >= 3 && c <= 5) continue;
+      if (r === 0 && c === 4) continue;
+      used.add(c);
+    }
+    row.trees = [...used];
+    if (r < 4 && r > 0) { row.trees.push(0, COLS - 1); }
+  } else if (type === "road" || type === "river") {
+    const prev = rows[r - 1];
+    row.dir = Math.random() < 0.5 ? 1 : -1;
+    if (type === "river" && prev && prev.type === "river") row.dir = -prev.dir;
+    const lvl = Math.min(score * 0.03, 2);
+    row.speed = type === "road" ? rnd(1.8, 3.6) + lvl : rnd(1.0, 2.2);
+    let cur = -4;
+    while (cur < -4 + COLS + 8) {
+      let w, kind, color;
+      if (type === "road") {
+        kind = Math.random() < 0.25 ? "truck" : "car";
+        w = kind === "truck" ? 2.4 : 1.2; color = pick(CAR_COLORS);
+      } else { kind = "log"; w = pick([2, 2.5, 3]); color = "#8a5a2b"; }
+      row.objs.push({ x: cur, w, kind, color });
+      cur += w + (type === "road" ? rnd(2.6, 6) : rnd(1.1, 2.3));
+    }
+    row.L = cur + 4;
+  } else if (type === "rail") {
+    row.dir = Math.random() < 0.5 ? 1 : -1;
+    row.train = { x: -99, w: 14, state: "wait", timer: rnd(1, 3.5), speed: 24 };
+  }
+  return row;
+}
+function getRow(r) {
+  while (rows.length <= r + 16) rows.push(genRow(rows.length));
+  return rows[r];
+}
+
+function reset() {
+  rows = []; lastType = null; run = 0; score = 0; started = false; idle = 0; deadT = 0;
+  cause = ""; parts = []; shake = 0; cam = 0;
+  getRow(0);
+  P = { x: 4, row: 0, fx: 4, fr: 0, tx: 4, tr: 0, t: 1, hop: false, q: null, alive: true, face: 1 };
+}
+reset(); state = "title";
+
+// ---------- input ----------
+function hop(dx, dr) {
+  if (state === "title") { state = "play"; }
+  if (state !== "play" || !P.alive) return;
+  if (P.hop) { P.q = [dx, dr]; return; }
+  let tx = clamp(Math.round(P.x + dx), 0, COLS - 1), tr = P.row + dr;
+  if (dx) P.face = dx;
+  if (tr < 0) return;
+  const target = getRow(tr);
+  if (target.type === "grass" && target.trees.includes(tx)) { beep(120, 0.06, "square", 0.04); return; }
+  if (dr === 0 && tx === Math.round(P.x)) return;
+  P.fx = P.x; P.fr = P.row; P.tx = tx; P.tr = tr; P.t = 0; P.hop = true;
+  idle = 0;
+  if (dr > 0) started = true;
+  beep(dr > 0 ? 520 : 380, 0.09, "square", 0.05, 220);
+}
+addEventListener("keydown", e => {
+  const k = e.key;
+  if (k === "m" || k === "M") { muted = !muted; return; }
+  if (state === "over") {
+    if (deadT > 0.7 && (k === " " || k === "Enter" || k.startsWith("Arrow"))) { reset(); state = "play"; }
+    return;
+  }
+  const m = { ArrowUp: [0, 1], w: [0, 1], W: [0, 1], " ": [0, 1], ArrowDown: [0, -1], s: [0, -1], S: [0, -1],
+              ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0] }[k];
+  if (m) { e.preventDefault(); hop(m[0], m[1]); }
+});
+let tsx = 0, tsy = 0;
+cv.addEventListener("touchstart", e => { e.preventDefault(); tsx = e.touches[0].clientX; tsy = e.touches[0].clientY; }, { passive: false });
+cv.addEventListener("touchend", e => {
+  e.preventDefault();
+  const t = e.changedTouches[0], dx = t.clientX - tsx, dy = t.clientY - tsy;
+  tap(dx, dy);
+}, { passive: false });
+let mdx = 0, mdy = 0, mdown = false;
+cv.addEventListener("mousedown", e => { mdown = true; mdx = e.clientX; mdy = e.clientY; });
+addEventListener("mouseup", e => { if (mdown) { mdown = false; tap(e.clientX - mdx, e.clientY - mdy); } });
+function tap(dx, dy) {
+  if (state === "over") { if (deadT > 0.7) { reset(); state = "play"; } return; }
+  if (Math.hypot(dx, dy) < 24) return hop(0, 1);
+  if (Math.abs(dx) > Math.abs(dy)) hop(dx > 0 ? 1 : -1, 0); else hop(0, dy < 0 ? 1 : -1);
+}
+
+// ---------- update ----------
+function die(c) {
+  if (!P.alive) return;
+  P.alive = false; cause = c; state = "over"; deadT = 0; shake = 0.25;
+  if (score > best) { best = score; try { localStorage.setItem("chickenBest", best); } catch (e) {} }
+  const sx = P.x * T + T / 2, sy = rowY(P.hop ? P.fr + (P.tr - P.fr) * P.t : P.row) + T / 2;
+  const col = c === "drown" ? "#bfe6ff" : "#ffffff";
+  for (let i = 0; i < 16; i++)
+    parts.push({ x: sx, y: sy, vx: rnd(-140, 140), vy: rnd(-220, -40), life: rnd(0.5, 1), c: i % 5 ? col : "#e03b3b" });
+  beep(c === "drown" ? 300 : 160, 0.4, "sawtooth", 0.07, -200);
+}
+function rowY(r) { return H - (r - cam + 1) * T; }
+
+function update(dt) {
+  if (state === "play" || state === "over") {
+    // world movement
+    const lo = Math.max(0, Math.floor(cam) - 1), hi = Math.floor(cam) + VROWS + 2;
+    for (let r = lo; r <= hi; r++) {
+      const row = getRow(r);
+      if (row.objs.length) for (const o of row.objs) {
+        o.x += row.dir * row.speed * dt;
+        if (row.dir > 0 && o.x >= -4 + row.L) o.x -= row.L;
+        if (row.dir < 0 && o.x < -4) o.x += row.L;
+      }
+      if (row.train) {
+        const tr = row.train;
+        tr.timer -= dt;
+        if (tr.state === "wait" && tr.timer <= 0) { tr.state = "warn"; tr.timer = 1.3; beep(900, 0.1, "square", 0.03); }
+        else if (tr.state === "warn" && tr.timer <= 0) { tr.state = "pass"; tr.x = row.dir > 0 ? -tr.w - 1 : COLS + 1; beep(110, 0.7, "sawtooth", 0.05); }
+        else if (tr.state === "pass") {
+          tr.x += row.dir * tr.speed * dt;
+          if (tr.x > COLS + 2 + tr.w || tr.x < -tr.w - 20) { tr.state = "wait"; tr.timer = rnd(2, 5); tr.x = -99; }
+        }
+        if (tr.state === "warn" && Math.floor(tr.timer * 6) !== tr._b) { tr._b = Math.floor(tr.timer * 6); if (tr._b % 2) beep(900, 0.05, "square", 0.02); }
+      }
+    }
+  }
+  if (state === "play" && P.alive) {
+    // hop
+    if (P.hop) {
+      P.t += dt / 0.11;
+      if (P.t >= 1) {
+        P.t = 1; P.hop = false; P.x = P.tx; P.row = P.tr;
+        if (P.row > score) { score = P.row; }
+        const row = getRow(P.row);
+        if (row.type === "river" && !logUnder(row)) { P.x = P.tx; die("drown"); }
+        if (P.q && P.alive) { const q = P.q; P.q = null; hop(q[0], q[1]); }
+      }
+    }
+    if (P.alive) {
+      const vr = P.hop ? Math.round(P.fr + (P.tr - P.fr) * P.t) : P.row;
+      const vx = P.hop ? P.fx + (P.tx - P.fx) * P.t : P.x;
+      const row = getRow(vr);
+      if (row.type === "river" && !P.hop) {
+        const lg = logUnder(row);
+        if (!lg) die("drown");
+        else { P.x += row.dir * row.speed * dt; if (P.x < -0.6 || P.x > COLS - 0.4) die("drown"); }
+      } else if (row.type === "road") {
+        for (const o of row.objs) if (vx + 0.2 < o.x + o.w && vx + 0.8 > o.x) { die("squash"); break; }
+      } else if (row.type === "rail" && row.train.state === "pass") {
+        const tr = row.train;
+        if (vx + 0.2 < tr.x + tr.w && vx + 0.8 > tr.x) die("squash");
+      }
+      // idle eagle
+      idle += dt;
+      if (idle > 9 && started) die("eagle");
+    }
+    // camera
+    const auto = started ? 0.28 + Math.min(score * 0.004, 0.5) : 0;
+    const prow = P.hop ? P.fr + (P.tr - P.fr) * P.t : P.row;
+    cam = Math.max(cam + auto * dt, cam + (prow - 3.2 - cam) * Math.min(1, dt * 5));
+    if (prow < cam - 0.2 && P.alive) die("eagle");
+  }
+  if (state === "over") {
+    deadT += dt;
+    cam += ((P.row - 3.2) - cam) * Math.min(1, dt * 2) * (cam < P.row - 3.2 ? 1 : 0);
+  }
+  if (shake > 0) shake -= dt;
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+}
+function logUnder(row) {
+  const c = P.x + 0.5;
+  for (const o of row.objs) if (c > o.x - 0.05 && c < o.x + o.w + 0.05) return o;
+  return null;
+}
+
+// ---------- draw ----------
+function drawTree(c, y) {
+  const x = c * T;
+  ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(x + 8, y + 24, T - 16, 22);
+  box(x + 21, y + 18, 14, 14, 14, "#7a4b22");
+  box(x + 8, y + 12, T - 16, T - 24, 30, "#2d8a34");
+  box(x + 15, y + 12, T - 30, T - 34, 20, "#3aa443");
+}
+function drawCar(o, row, y) {
+  const x = o.x * T, w = o.w * T;
+  ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(x + 2, y + 18, w - 2, 30);
+  if (o.kind === "truck") {
+    const cabW = T * 0.9, front = row.dir > 0;
+    box(front ? x : x + cabW, y + 12, w - cabW, T - 22, 26, "#dcdcdc");
+    box(front ? x + w - cabW : x, y + 12, cabW, T - 22, 20, o.color);
+    box(front ? x + w - cabW * 0.45 : x + cabW * 0.05, y + 14, cabW * 0.4, T - 28, 16, "#a8d8f5");
+  } else {
+    box(x, y + 12, w, T - 22, 14, o.color);
+    box(x + w * 0.22, y + 14, w * 0.56, T - 28, 24, shade(o.color, 0.1));
+    ctx.fillStyle = "#cfeaff"; ctx.fillRect(x + w * 0.26, y + 14 + (T - 28) - 24 + (T-28), w * 0.48, 0);
+  }
+  ctx.fillStyle = "#ffe88a";
+  const hx = row.dir > 0 ? x + w - 4 : x;
+  ctx.fillRect(hx, y + T - 28, 4, 5);
+}
+function drawLog(o, y) {
+  const x = o.x * T, w = o.w * T;
+  ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(x + 2, y + 12, w, T - 18);
+  box(x, y + 10, w, T - 20, 8, "#8a5a2b");
+  ctx.fillStyle = "#a9773f";
+  for (let i = 8; i < w - 4; i += 18) ctx.fillRect(x + i, y + T - 20, 8, 3);
+}
+function drawChicken(cx, cy, hopY, squash, sink) {
+  // cx,cy: tile top-left screen coords
+  const px = cx + T * 0.2, py = cy + T * 0.25, w = T * 0.6, d = T * 0.5;
+  ctx.fillStyle = "rgba(0,0,0,.22)"; ctx.fillRect(px + 2, py + 6, w, d);
+  let h = squash ? 5 : 24;
+  const yy = py + d * 0.4 - hopY + (sink ? 10 : 0);
+  if (squash) { box(px - 6, yy + 6, w + 12, d + 4, h, "#fafafa"); return; }
+  box(px, yy, w, d, h, "#fafafa");                              // body
+  box(px - 4, yy - 6, 5, d - 8, 10, "#e8e8e8");                 // wing L
+  box(px + w - 1, yy - 6, 5, d - 8, 10, "#e8e8e8");             // wing R
+  box(px + w * 0.38, yy - h, w * 0.24, 6, 8, "#e03b3b");        // comb
+  box(px + w * 0.32, yy + d - 12, w * 0.36, 7, 5, "#ff9f1c");   // beak
+  ctx.fillStyle = "#222";
+  ctx.fillRect(px + w * 0.2, yy - h + d + 3, 5, 6);
+  ctx.fillRect(px + w * 0.8 - 5, yy - h + d + 3, 5, 6);
+  ctx.fillStyle = "#ff9f1c";                                    // feet
+  ctx.fillRect(px + 5, yy + d + 1, 6, 4); ctx.fillRect(px + w - 11, yy + d + 1, 6, 4);
+}
+function drawRowBase(row, y, t) {
+  const r = row.r;
+  if (row.type === "grass") {
+    ctx.fillStyle = r % 2 ? "#6cbf46" : "#62b43e"; ctx.fillRect(0, y, W, T);
+  } else if (row.type === "road") {
+    ctx.fillStyle = "#4a4d55"; ctx.fillRect(0, y, W, T);
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    const nxt = rows[r + 1];
+    if (nxt && nxt.type === "road") for (let x = 6; x < W; x += 56) ctx.fillRect(x, y + T - 2, 28, 4);
+  } else if (row.type === "river") {
+    ctx.fillStyle = "#3e9be0"; ctx.fillRect(0, y, W, T);
+    ctx.fillStyle = "rgba(255,255,255,.22)";
+    for (let i = 0; i < 6; i++) {
+      const x = ((i * 97 + r * 41 + t * 18 * (row.dir || 1)) % (W + 40) + W + 40) % (W + 40) - 20;
+      ctx.fillRect(x, y + 10 + (i * 13 + r * 7) % 34, 26, 4);
+    }
+  } else {
+    ctx.fillStyle = "#8b7a63"; ctx.fillRect(0, y, W, T);
+    ctx.fillStyle = "#5e4630";
+    for (let x = 4; x < W; x += 18) ctx.fillRect(x, y + 8, 8, T - 16);
+    ctx.fillStyle = "#c9ced6"; ctx.fillRect(0, y + 16, W, 4); ctx.fillRect(0, y + T - 20, W, 4);
+  }
+}
+function drawRowObjs(row, y, t) {
+  if (row.type === "grass") for (const c of row.trees) drawTree(c, y);
+  else if (row.type === "road") for (const o of row.objs) drawCar(o, row, y);
+  else if (row.type === "river") for (const o of row.objs) drawLog(o, y);
+  else if (row.type === "rail") {
+    const tr = row.train;
+    if (tr.state === "warn" && Math.floor(t * 8) % 2 === 0) {
+      ctx.fillStyle = "#ff3b3b"; ctx.fillRect(4, y + 2, 14, 14); ctx.fillRect(W - 18, y + 2, 14, 14);
+    } else if (tr.state !== "wait") { ctx.fillStyle = "#6b1f1f"; ctx.fillRect(4, y + 2, 14, 14); ctx.fillRect(W - 18, y + 2, 14, 14); }
+    if (tr.state === "pass") {
+      const x = tr.x * T, w = tr.w * T;
+      ctx.fillStyle = "rgba(0,0,0,.2)"; ctx.fillRect(x, y + 16, w, 34);
+      box(x, y + 8, w, T - 16, 34, "#4b5563");
+      ctx.fillStyle = "#ffd96b";
+      for (let i = 14; i < w - 20; i += 38) ctx.fillRect(x + i, y + 18, 20, 10);
+      box(row.dir > 0 ? x + w - 60 : x, y + 8, 60, T - 16, 40, "#c0392b");
+    }
+  }
+}
+
+function draw(t) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#5aa43c"; ctx.fillRect(0, 0, W, H);
+  if (shake > 0) ctx.translate(rnd(-4, 4), rnd(-4, 4));
+  const rlo = Math.max(0, Math.floor(cam) - 1), rhi = Math.floor(cam) + VROWS + 2;
+  for (let r = rlo; r <= rhi; r++) drawRowBase(getRow(r), rowY(r), t);
+  const prow = P.hop ? P.fr + (P.tr - P.fr) * P.t : P.row;
+  const pdraw = Math.round(prow);
+  for (let r = rhi; r >= rlo; r--) {
+    const row = getRow(r), y = rowY(r);
+    drawRowObjs(row, y, t);
+    if (r === pdraw && (P.alive || deadT < 0.25 || cause === "squash")) {
+      const vx = P.hop ? P.fx + (P.tx - P.fx) * P.t : P.x;
+      const hopY = P.hop ? Math.sin(P.t * Math.PI) * 18 : 0;
+      const y2 = rowY(prow);
+      const drown = !P.alive && cause === "drown";
+      if (!(drown && deadT > 0.35)) drawChicken(vx * T, y2, hopY, !P.alive && cause === "squash", drown);
+    }
+  }
+  for (const p of parts) { ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 6, 6); }
+  ctx.globalAlpha = 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  hud(t);
+}
+function text(s, x, y, size, color = "#fff", align = "center") {
+  ctx.font = "900 " + size + "px 'Trebuchet MS',system-ui,sans-serif";
+  ctx.textAlign = align; ctx.lineWidth = size / 5; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineJoin = "round";
+  ctx.strokeText(s, x, y); ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function hud(t) {
+  if (state !== "title") text(String(score), W / 2, 56, 52);
+  if (state === "title") {
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, 0, W, H);
+    text("CHICKEN", W / 2, 170, 70, "#fff7d6"); text("CROSS", W / 2, 235, 70, "#ffd24a");
+    text("Tap / ↑ / Space to hop", W / 2, 330, 24);
+    text("Swipe or arrow keys / WASD to move", W / 2, 362, 18);
+    text("Don't get squashed, drown, or dawdle!", W / 2, 392, 18);
+    if (Math.floor(t * 2) % 2) text("PRESS TO START", W / 2, 470, 30, "#9dff7a");
+    if (best) text("Best: " + best, W / 2, 520, 22, "#ffd24a");
+  } else if (state === "over" && deadT > 0.5) {
+    ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, W, H);
+    const msg = { squash: "SQUASHED!", drown: "SPLASH!", eagle: "SNATCHED!" }[cause] || "GAME OVER";
+    text(msg, W / 2, 200, 56, "#ff6b6b");
+    text("Score  " + score, W / 2, 285, 38);
+    text(score >= best && score > 0 ? "NEW BEST!" : "Best  " + best, W / 2, 335, 28, "#ffd24a");
+    if (deadT > 0.7 && Math.floor(t * 2) % 2) text("TAP / SPACE TO RETRY", W / 2, 420, 24, "#9dff7a");
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  update(dt); draw(now / 1000);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// test hook
+window.__game = { get state() { return state; }, get score() { return score; }, hop, die: () => die("squash") };
+})();
+</script>
+</body>
+</html>
