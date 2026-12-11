@@ -5,7 +5,7 @@ Play: https://chicken.sala.company
 A 3D road-crossing game with a third-person chase camera. Hop forward, dodge cars, trucks and trains, and ride logs across rivers. Built with Three.js (vendored in `lib/`), real-time shadows, fog and a golden-hour sky.
 
 Models (all CC0):
-- Vehicles: [Car Kit](https://kenney.nl/assets/car-kit) by Kenney, re-materialed (clear-coat paint, glass, chrome), smoothed, and given modelled tyres and alloy wheels in Blender (`models/cars/`)
+- Vehicles: realistic CC0 models from [Mint](https://mint.gg/free-3d-models/category/cars), decimated and re-textured for the web in Blender (`models/cars/`)
 - Hen: [Chicken (animated)](https://opengameart.org/content/chicken-animated) by Čestmír Dammer, texture derived from photos by Rick Hoppmann; converted to GLB with Blender (`models/chicken/`)
 
 **Play:** https://jamalxcode.github.io/crossyroad/

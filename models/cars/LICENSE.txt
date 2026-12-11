@@ -1,0 +1,2 @@
+Vehicle models from Mint (https://mint.gg/free-3d-models/category/cars), released under CC0 1.0 Universal.
+Decimated and re-textured for the web in Blender.
