@@ -261,6 +261,12 @@ function makeTruck(len, color) {
 }
 function makeLog(len) {
   const g = new THREE.Group();
+  if (RAIL.log) {                                    // scanned trunk (Poly Haven), stretched to the log's length
+    const m = RAIL.log.clone(true), inner = new THREE.Group();
+    m.scale.set(len / RAIL.logSize.x, 0.86 / RAIL.logSize.y, 0.86 / RAIL.logSize.z);
+    inner.add(m); inner.rotation.x = rnd(0, 6.28); if (Math.random() < 0.5) inner.rotation.y = Math.PI;
+    g.add(inner); return g;
+  }
   add(g, geo("log" + len, () => new THREE.CylinderGeometry(0.4, 0.42, len, 18, 1, true).rotateZ(Math.PI / 2)), mat.bark);
   const cap = geo("cap", () => new THREE.CircleGeometry(0.4, 18).rotateY(Math.PI / 2));
   const c1 = add(g, cap, mat.logEnd, len / 2, 0, 0, false);
@@ -280,6 +286,10 @@ function makeTree(s) {
 }
 function makeTrain() {
   const g = new THREE.Group(), L = 28;
+  if (RAIL.train) {                                  // Blender-built diesel loco + 3 container flatcars, front at +x
+    const m = RAIL.train.clone(true); m.scale.setScalar(L / RAIL.trainSize.x); m.position.y = 0.12;
+    g.add(m); return g;
+  }
   // locomotive at +x end
   const lx = L / 2 - 3.6;
   add(g, bx(7.2, 2.1, 1.75), paint(0xb3262d), lx, 1.55, 0);
@@ -335,6 +345,7 @@ function makeChicken() {
 const CARS = ["sedan", "sedan-sports", "hatchback-sports", "suv", "suv-luxury", "taxi", "police", "van", "ambulance"];
 const TRUCKS = ["truck", "delivery", "garbage-truck", "firetruck"];
 const CAR_MODELS = {};
+const RAIL = {};                                     // river log + train glTFs (models/rail/)
 // everyday cars get a random real-world paint colour (materials were rebuilt in Blender: paint_*, glass, chrome…)
 const RECOLOR = new Set(["sedan", "sedan-sports", "hatchback-sports", "suv", "suv-luxury", "van", "truck", "delivery"]);
 const PAINTS = [0x101114, 0xe9e9e6, 0x8d9299, 0x3b3f46, 0x7a0d12, 0x0f2a52, 0x1f4f8f, 0x2c4a32, 0x5c4a3a, 0xb8b2a3, 0x9c1b1b, 0x22303f];
@@ -360,6 +371,10 @@ function loadModels() {
   const pending = [...[...CARS, ...TRUCKS].map(n => new Promise(res =>
     L.load(`models/cars/${n}.glb`, g => { CAR_MODELS[n] = prepVehicle(g.scene); res(); }, undefined, () => res()))),
     new Promise(res => L.load("models/chicken/chicken.glb", g => { HEN = g; res(); }, undefined, () => res())),
+    ...["log", "train"].map(k => new Promise(res => L.load(`models/rail/${k}.glb`, g => {
+      const s = g.scene; s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      RAIL[k] = s; RAIL[k + "Size"] = new THREE.Box3().setFromObject(s).getSize(new THREE.Vector3()); res();
+    }, undefined, () => res()))),
     ...Object.entries(SCENERY_FILES).map(([k, f]) => new Promise(res =>
       L.load(`models/scenery/${f}.glb`, g => { PROPS[k] = prepProp(g.scene); res(); }, undefined, () => res())))];
   // sky: tone-mapped photo for the background, HDR for lighting and reflections
@@ -842,7 +857,7 @@ loadModels().then(() => {
   $("startMsg").textContent = "PRESS TO START";
   requestAnimationFrame(frame);
 });
-window.__game = { get state() { return state; }, get score() { return score; }, hop, setCam: m => camMode = m, chick, camera, THREE };
+window.__game = { get state() { return state; }, get score() { return score; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; } };
 })();
 </script>
 </body>
