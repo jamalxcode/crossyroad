@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Chicken Cross</title>
 <meta name="description" content="A 3D road-crossing game: hop a hen across traffic, rivers and railways. Free in your browser.">
 <meta name="theme-color" content="#0d0f12">
@@ -10,7 +10,13 @@
 <meta property="og:description" content="Hop a hen across traffic, rivers and railways. A free 3D browser game.">
 <meta property="og:image" content="https://chicken.sala.company/docs/screenshot-play.jpg">
 <meta property="og:url" content="https://chicken.sala.company/">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐔</text></svg>">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chicken Cross">
 <style>
   :root{--amber:#ffb627;--red:#ff3b30;--glass:rgba(14,16,20,.55);--line:rgba(255,255,255,.14);
         --display:"SF Pro Display","Helvetica Neue","Segoe UI",system-ui,sans-serif;
@@ -63,6 +69,13 @@
   .hen .tag2{font:700 11px var(--text);letter-spacing:.06em;color:rgba(255,255,255,.75);display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap}
   .hen.new{animation:glow 1.4s ease-in-out infinite}@keyframes glow{50%{border-color:#ffc83d}}
   #nextHen{margin-top:16px;font:600 14px var(--text);color:rgba(255,255,255,.8)}#nextHen b{color:#ffc83d}
+  .overBtns{margin-top:22px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
+  .overBtns .ghostBtn{margin-left:0}
+  .ghostBtn.daily{margin-left:0;padding:16px 22px}.ghostBtn[disabled]{opacity:.4;cursor:default}
+  .ghostBtn.daily small{display:block;font:700 10px var(--text);letter-spacing:.1em;color:var(--amber);margin-top:3px}
+  #dailyInfo{margin-top:14px;font:600 14px var(--text);color:rgba(255,255,255,.85)}#dailyInfo b{color:var(--amber)}
+  #dailyInfo:empty{display:none}
+  .icon.off{opacity:.5}
   .ghostBtn{pointer-events:auto;cursor:pointer;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4);font:800 13px var(--text);letter-spacing:.14em;text-transform:uppercase;padding:14px 22px;border-radius:999px;margin-left:10px}
   @media (max-height:860px){#title .tag,#title .keys{display:none}}
   #loadbar{width:min(340px,70vw);height:3px;border-radius:3px;background:rgba(255,255,255,.15);margin-top:18px;overflow:hidden}
@@ -138,6 +151,14 @@
   }
   @media (hover:none){.keys .desk{display:none}}
   @media (hover:hover){.keys .touch{display:none}}
+  /* narrow phones: game-over screen (last, so it wins over the rules above) */
+  @media (max-width:520px){
+    #over{padding:0 12px;box-sizing:border-box}
+    #wasted{font-size:clamp(44px,15vw,64px)!important}
+    #overInfo{gap:8px;width:100%;max-width:420px;justify-content:center}
+    .stat{padding:10px 12px;min-width:0;flex:1 1 0}.stat b{font-size:30px}
+    .overBtns .cta{padding:14px 22px}.overBtns .ghostBtn{padding:12px 16px}
+  }
 </style>
 </head>
 <body>
@@ -147,9 +168,10 @@
   <div id="wallet"><svg class="coinIcon" viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="10" fill="#ffc83d" stroke="#b07a0a" stroke-width="2"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#b07a0a" stroke-width="1.6"/></svg><span id="coinN">0</span></div></div>
 <div id="tools">
   <button class="icon glass" id="camBtn" title="Switch camera (C)" aria-label="Switch camera"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></button>
+  <button class="icon glass" id="musicBtn" title="Music (N)" aria-label="Music"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
   <button class="icon glass" id="muteBtn" title="Mute (M)" aria-label="Mute"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg></button>
 </div>
-<div id="hint" class="glass hide">↑ ← ↓ → or WASD to hop · C camera · M mute</div>
+<div id="hint" class="glass hide">↑ ← ↓ → or WASD to hop · C camera · N music · M mute</div>
 <div id="title" class="ui bars"><div>
   <div class="kicker">A road-crossing game</div>
   <h1>Chicken<span>Cross</span></h1>
@@ -157,11 +179,12 @@
   <div class="keys">
     <span class="chip glass desk"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hop</span>
     <span class="chip glass desk"><kbd>Space</kbd> forward</span>
-    <span class="chip glass desk"><kbd>C</kbd> camera <kbd>M</kbd> mute</span>
+    <span class="chip glass desk"><kbd>C</kbd> camera <kbd>M</kbd> mute <kbd>N</kbd> music</span>
     <span class="chip glass touch">Tap to hop forward · swipe to turn</span>
   </div>
   <div class="start">
     <button class="cta" id="startMsg" disabled>Loading…</button>
+    <button class="ghostBtn daily" id="dailyBtn" disabled>Daily run</button>
     <div id="titleBest"></div>
   </div>
   <div id="hens" class="hide"><div class="head"><span id="henName"></span><button id="henAct"></button><span id="henDesc"></span></div><div id="henStrip"></div></div>
@@ -177,9 +200,10 @@
   <div id="wasted">Wasted</div>
   <div id="cause"></div>
   <div id="overInfo"></div>
+  <div id="dailyInfo"></div>
   <div id="nextHen"></div>
   <div id="overMissions" class="glass"></div>
-  <div style="margin-top:22px"><button class="cta" id="retry">Try again</button><button class="ghostBtn" id="toHens">Hens</button></div>
+  <div class="overBtns"><button class="cta" id="retry">Try again</button><button class="ghostBtn" id="toHens">Hens</button><button class="ghostBtn" id="share">Share</button></div>
 </div>
 <script src="lib/three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
@@ -188,8 +212,10 @@
 (() => {
 "use strict";
 const COLS = 9, T = 2, M = 10, AHEAD = 24;
-const rnd = (a, b) => a + Math.random() * (b - a);
-const pick = a => a[Math.floor(Math.random() * a.length)];
+// R is the random source for course generation: Math.random normally, the day's seed during a daily run
+let R = Math.random;
+const rnd = (a, b) => a + R() * (b - a);
+const pick = a => a[Math.floor(R() * a.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const $ = id => document.getElementById(id);
@@ -403,7 +429,7 @@ function makeLog(len) {
   if (RAIL.log) {                                    // scanned trunk (Poly Haven), stretched to the log's length
     const m = RAIL.log.clone(true), inner = new THREE.Group();
     m.scale.set(len / RAIL.logSize.x, 0.86 / RAIL.logSize.y, 0.86 / RAIL.logSize.z);
-    inner.add(m); inner.rotation.x = rnd(0, 6.28); if (Math.random() < 0.5) inner.rotation.y = Math.PI;
+    inner.add(m); inner.rotation.x = rnd(0, 6.28); if (R() < 0.5) inner.rotation.y = Math.PI;
     g.add(inner); return g;
   }
   add(g, geo("log" + len, () => new THREE.CylinderGeometry(0.4, 0.42, len, 18, 1, true).rotateZ(Math.PI / 2)), mat.bark);
@@ -489,6 +515,9 @@ const TRUCK_LEN = { "white-box-truck": 7.6, "red-fire-truck": 9.5, "white-garbag
 const CARS = Object.keys(CAR_LEN), TRUCKS = Object.keys(TRUCK_LEN);
 const UNITS_PER_M = 0.62;
 const CAR_MODELS = {};
+const FIRST_CARS = ["red-sedan-car", "white-suv", "yellow-taxi-cab", "blue-hatchback-car", "silver-city-car", "white-box-truck"];
+let lateCars = () => Promise.resolve();
+const readyKinds = list => { const r = list.filter(n => CAR_MODELS[n]); return r.length ? r : list; };
 const RAIL = {};                                     // river log + train glTFs (models/rail/)
 const RECOLOR = new Set();                           // models carry baked paint
 const PAINTS = [];
@@ -511,8 +540,11 @@ function prepVehicle(s) {
 function loadModels() {
   if (!THREE.GLTFLoader) return Promise.resolve();
   const L = new THREE.GLTFLoader();
-  const pending = [...[...CARS, ...TRUCKS].map(n => new Promise(res =>
-    L.load(`models/cars/${n}.glb`, g => { g.scene.userData.kind = n; CAR_MODELS[n] = prepVehicle(g.scene); res(); }, undefined, () => res()))),
+  // a few vehicles before Play; the rest stream in afterwards and join the traffic as they arrive
+  const loadCar = n => new Promise(res =>
+    L.load(`models/cars/${n}.glb`, g => { g.scene.userData.kind = n; CAR_MODELS[n] = prepVehicle(g.scene); res(); }, undefined, () => res()));
+  lateCars = () => [...CARS, ...TRUCKS].filter(n => !FIRST_CARS.includes(n)).reduce((p, n) => p.then(() => loadCar(n)), Promise.resolve());
+  const pending = [...FIRST_CARS.map(loadCar),
     new Promise(res => L.load("models/chicken/chicken.glb", g => { HEN = g; res(); }, undefined, () => res())),
     ...["log", "train"].map(k => new Promise(res => L.load(`models/rail/${k}.glb`, g => {
       const s = g.scene; s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -568,7 +600,7 @@ const ZONES = [
   { name: "Frozen North", grass: 0xffffff, leaf: [0xf2f7fb, 0xdfe9f2], snow: true, water: 0x9cc8d8, fog: 0xdde6ee,
     sun: [0xe6f0ff, 1.55], hemi: [0xdbe8ff, 0x8a9aaa, 0.6], exp: 1.0, fx: "snow" },
   { name: "Dusk City", grass: 0x6f8a52, leaf: [0x2f4a30, 0x3a5236], water: 0x3a4a6a, fog: 0x3b3552,
-    sun: [0xff8a5a, 1.0], hemi: [0x8a7ab0, 0x2a2232, 0.5], exp: 0.6, fx: "fireflies", lamps: true },
+    sun: [0xff8a5a, 1.0], hemi: [0x8a7ab0, 0x2a2232, 0.5], exp: 0.72, fx: "fireflies", lamps: true },
 ];
 const zoneIdx = r => Math.floor(Math.max(0, r) / ZONE_LEN) % ZONES.length;
 let curZone = ZONES[0];
@@ -617,8 +649,8 @@ function lampGlow(lamp) {      // a lit bulb and a pool of light on the ground
 }
 function headlights(o) {
   const m = o.m, box = new THREE.Box3().setFromObject(m), L = (box.max.x - box.min.x) / 2, W = (box.max.z - box.min.z) / 2;
-  for (const sz of [-1, 1]) { const sp = new THREE.Sprite(spriteMat(0xfff2c8)); sp.scale.setScalar(0.55); sp.position.set(L - 0.05, 0.42, sz * W * 0.62); m.add(sp); }
-  const beam = new THREE.Mesh(poolGeo, glowMat(0x6a6250)); beam.scale.set(3.2, 1, 1.9); beam.position.set(L + 1.4, 0.04, 0); m.add(beam);
+  for (const sz of [-1, 1]) { const sp = new THREE.Sprite(spriteMat(0xfff2c8)); sp.scale.setScalar(0.85); sp.position.set(L - 0.05, 0.42, sz * W * 0.62); m.add(sp); }
+  const beam = new THREE.Mesh(poolGeo, glowMat(0x9a8e70)); beam.scale.set(3.6, 1, 2.1); beam.position.set(L + 1.4, 0.04, 0); m.add(beam);
   const tl = new THREE.Sprite(spriteMat(0xff2a1a)); tl.scale.setScalar(0.4); tl.position.set(-L + 0.05, 0.5, W * 0.6); m.add(tl);
   const tr = tl.clone(); tr.position.z = -W * 0.6; m.add(tr);
 }
@@ -640,6 +672,17 @@ function setWx(kind) {
   wxMat.size = kind === "leaves" ? 0.26 : kind === "snow" ? 0.15 : 0.18;
   wxMat.blending = kind === "fireflies" ? THREE.AdditiveBlending : THREE.NormalBlending; wxMat.needsUpdate = true;
 }
+const edgeTex = canvasTex((g, s) => {
+  g.clearRect(0, 0, s, s); const r = g.createLinearGradient(0, 0, s, 0);
+  r.addColorStop(0, "rgba(255,214,120,.35)"); r.addColorStop(0.012, "rgba(255,214,120,.35)"); r.addColorStop(0.02, "rgba(0,0,0,.30)"); r.addColorStop(0.15, "rgba(0,0,0,.42)"); r.addColorStop(1, "rgba(0,0,0,.5)");
+  g.fillStyle = r; g.fillRect(0, 0, s, s);
+}, 1, 1, 64);
+const edges = [1, -1].map(side => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(40, 260).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: edgeTex, transparent: true, depthWrite: false }));
+  if (side < 0) m.rotation.y = Math.PI;
+  m.renderOrder = 2; scene.add(m); m.userData.side = side; return m;
+});
 const atm = { fog: new THREE.Color(), sunC: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color() };
 let zoneShown = 0, zoneBannerT = 0;
 function updateAtmos(dt, row, snap, henRow = 0) {
@@ -669,11 +712,12 @@ function updateAtmos(dt, row, snap, henRow = 0) {
   // banner when the hen first enters a new zone
   const zi = Math.floor(Math.max(0, henRow) / ZONE_LEN);
   if (state === "play" && zi > zoneShown) {
-    zoneShown = zi; zoneBannerT = 3; mprog("zone", zi); const z = ZONES[zi % ZONES.length];
+    zoneShown = zi; zoneBannerT = 3; mprog("zone", zi); track(`zone/${zi + 1}`); const z = ZONES[zi % ZONES.length];
     const el = $("zone"); el.querySelector(".k").textContent = `Zone ${zi + 1} · Row ${zi * ZONE_LEN}`; el.querySelector(".n").textContent = z.name; el.classList.add("show");
     [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.5, { type: "triangle", vol: 0.05, delay: i * 0.09 }));
   }
-  updateMissionToast(dt);
+  updateMissionToast(dt); music(dt);
+  for (const m of edges) { m.visible = state !== "title"; m.position.set(m.userData.side > 0 ? tileX(COLS) + 20 : tileX(0) - 20, 0.035, camera.position.z - 60); }
   if (zoneBannerT > 0) { zoneBannerT -= dt; if (zoneBannerT <= 0) $("zone").classList.remove("show"); }
 }
 
@@ -813,9 +857,16 @@ function playAnim(name, once = false, scale = 1, fade = 0.15) {
   curAct = a;
 }
 function makeVehicle(o) {
-  const t = CAR_MODELS[o.kind];
+  let t = CAR_MODELS[o.kind];
+  let stand = false;
+  if (!t) {   // stand-in until the real model loads: the closest length, stretched to the hitbox
+    const want = o.w * T;
+    const alts = [...CARS, ...TRUCKS].filter(n => CAR_MODELS[n]).sort((a, b) => Math.abs(CAR_MODELS[a].len - want) - Math.abs(CAR_MODELS[b].len - want));
+    if (alts.length) { t = CAR_MODELS[alts[0]]; stand = true; }
+  }
   if (!t) return TRUCKS.includes(o.kind) ? makeTruck(o.w * T, o.color) : makeCar(o.w * T, o.color);
   const m = t.root.clone(true);
+  if (stand) m.scale.x *= (o.w * T) / t.len;
   m.userData.wheels = [];
   const col = RECOLOR.has(o.kind) ? LIN(pick(PAINTS)) : null, swapped = new Map();
   m.traverse(n => {
@@ -923,15 +974,15 @@ const tileX = tx => (tx - COLS / 2) * T; // tile coordinate -> world x
 // grass to breathe. Difficulty ramps with distance. Grass obstacles always leave a way through.
 const difficulty = r => clamp((r - 4) / 160, 0, 1);
 function planChunk(r) {
-  const d = difficulty(r), x = Math.random();
+  const d = difficulty(r), x = R();
   let kind = x < 0.46 ? "road" : x < 0.74 ? "river" : "rail";
-  if (kind === prevHaz && Math.random() < 0.6) kind = kind === "road" ? "river" : "road";
-  const n = kind === "road" ? 1 + Math.floor(Math.random() * (2 + d * 3.2))
-          : kind === "river" ? 1 + Math.floor(Math.random() * (1.7 + d * 1.6))
-          : (Math.random() < 0.2 + d * 0.35 ? 2 : 1);
+  if (kind === prevHaz && R() < 0.6) kind = kind === "road" ? "river" : "road";
+  const n = kind === "road" ? 1 + Math.floor(R() * (2 + d * 3.2))
+          : kind === "river" ? 1 + Math.floor(R() * (1.7 + d * 1.6))
+          : (R() < 0.2 + d * 0.35 ? 2 : 1);
   for (let i = 0; i < n; i++) plan.push(kind);
   prevHaz = kind;
-  const rest = Math.random() < 0.9 - d * 0.5 ? (Math.random() < 0.35 - d * 0.25 ? 2 : 1) : 0;
+  const rest = R() < 0.9 - d * 0.5 ? (R() < 0.35 - d * 0.25 ? 2 : 1) : 0;
   for (let i = 0; i < rest; i++) plan.push("grass");
 }
 function genRow(r) {
@@ -963,7 +1014,7 @@ function genRow(r) {
   }
   if (type === "road" || type === "river") {
     const prev = rows[r - 1];
-    row.dir = Math.random() < 0.5 ? 1 : -1;
+    row.dir = R() < 0.5 ? 1 : -1;
     if (prev && prev.type === type) row.dir = -prev.dir;                     // alternate neighbouring lanes
     row.speed = type === "road" ? rnd(1.4, 2.6) + d * 2.0 : rnd(0.9, 1.6) + d * 0.7;
     if (type === "road" && prev && prev.type === "road" && Math.abs(prev.speed - row.speed) < 0.4) row.speed += 0.6;
@@ -971,30 +1022,34 @@ function genRow(r) {
     while (cur < COLS + M) {
       let w, kind, color;
       if (type === "road") {
-        const big = Math.random() < 0.14 + d * 0.14;
+        const big = R() < 0.14 + d * 0.14;
+        // choose from the full list and size from the real-length table, so a course never depends on
+        // which models have finished loading (the daily run must be identical for everyone)
         kind = pick(big ? TRUCKS : CARS);
-        w = CAR_MODELS[kind] ? CAR_MODELS[kind].len / T : (big ? 2.6 : 1.25); color = pick(CAR_COLORS);
+        w = (CAR_LEN[kind] || TRUCK_LEN[kind]) * UNITS_PER_M / T; color = pick(CAR_COLORS);
       } else { kind = "log"; w = pick(d < 0.5 ? [2, 2.5, 3] : [1.5, 2, 2.5]); }
       row.objs.push({ x: cur, w, kind, color });
       cur += w + (type === "road" ? rnd(3.2 - d * 0.7, 6.5 - d * 1.4) : rnd(1.0, 2.0 + d * 0.8));
     }
     row.L = cur + M;
   } else if (type === "rail") {
-    row.dir = Math.random() < 0.5 ? 1 : -1;
+    row.dir = R() < 0.5 ? 1 : -1;
     row.train = { x: -99, w: 14, state: "wait", timer: rnd(1.5, 4.5 - d * 1.5), speed: 28 };
+    row.trng = mulberry32(Math.floor(R() * 4294967296));
   }
   // coins: a few on grass, more (and the 5-coin ones) on roads and tracks, some riding on logs
   row.coins = [];
   if (r >= 3) {
-    const x = Math.random();
+    const x = R();
     if (type === "grass" && x < 0.22) {
       const free = [...Array(COLS).keys()].filter(c => !row.trees.includes(c));
       if (free.length) row.coins.push({ c: pick(free), v: 1 });
-    } else if (type === "road" && x < 0.32) row.coins.push({ c: Math.floor(rnd(0, COLS)), v: Math.random() < 0.12 ? 5 : 1 });
-    else if (type === "rail" && x < 0.3) row.coins.push({ c: Math.floor(rnd(0, COLS)), v: Math.random() < 0.25 ? 5 : 1 });
+    } else if (type === "road" && x < 0.32) row.coins.push({ c: Math.floor(rnd(0, COLS)), v: R() < 0.12 ? 5 : 1 });
+    else if (type === "rail" && x < 0.3) row.coins.push({ c: Math.floor(rnd(0, COLS)), v: R() < 0.25 ? 5 : 1 });
     else if (type === "river" && x < 0.35) { const o = pick(row.objs); row.coins.push({ log: o, off: rnd(0.4, o.w - 0.4), v: 1 }); }
   }
-  buildRow(row);
+  const seedR = R; R = Math.random;   // building meshes is cosmetic: keep it off the daily seed
+  try { buildRow(row); } finally { R = seedR; }
   return row;
 }
 
@@ -1019,8 +1074,8 @@ function buildRow(row) {
   if (t === "road" && rows[row.r - 1] && rows[row.r - 1].type === "road") {
     const d = add(g, dashGeo, mat.dash, 0, 0.012, T / 2, false); d.renderOrder = 1;
   }
-  if (t === "road" && Math.random() < 0.55) {                               // street lamps just off the playfield
-    for (const c of [-1.1, COLS + 0.1]) if (Math.random() < 0.7) {
+  if (t === "road" && R() < 0.55) {                               // street lamps just off the playfield
+    for (const c of [-1.1, COLS + 0.1]) if (R() < 0.7) {
       const l = makeProp("lamp"); if (!l) break;
       l.position.set(tileX(c + 0.5), 0, T / 2 - 0.15); l.rotation.y = c < 0 ? -Math.PI / 2 : Math.PI / 2; g.add(l);
       if (z.lamps) lampGlow(l);
@@ -1035,11 +1090,11 @@ function buildRow(row) {
     for (let c = -M; c < COLS + M; c++) {                                    // roadside scenery
       if (c >= 0 && c < COLS) continue;
       const edge = c === -1 || c === COLS, far = c < -3 || c > COLS + 2, x = tileX(c + 0.5) + rnd(-0.5, 0.5);
-      const roll = Math.random();
+      const roll = R();
       let kind = null;
       if (roll < (edge ? 0.3 : far ? 0.22 : 0.12) * (MOBILE ? 0.45 : 1)) kind = "tree";
       else if (roll < 0.45) kind = pick(["shrub", "fern", "fern", "rock"]);
-      if (edge && prevRoad && Math.random() < 0.25) kind = "hydrant";
+      if (edge && prevRoad && R() < 0.25) kind = "hydrant";
       if (!kind) continue;
       const p = makeProp(kind); if (!p) continue;
       p.position.set(x, 0, rnd(-0.6, 0.6)); g.add(p);
@@ -1071,7 +1126,7 @@ function buildRow(row) {
     o.m = t === "road" ? makeVehicle(o) : makeLog(o.w * T - 0.15);
     if (t === "road") o.m.rotation.y = row.dir > 0 ? 0 : Math.PI;
     o.m.position.z = t === "road" ? (row.dir > 0 ? 0.1 : -0.1) : 0;
-    o.phase = Math.random() * 6;
+    o.phase = R() * 6;
     g.add(o.m);
     if (z.lamps && t === "road") headlights(o);
   }
@@ -1089,11 +1144,47 @@ const coinGeo = (() => {
 })();
 const coinMat = STD({ color: 0xffcf4a, metalness: 1, roughness: 0.16, emissive: 0x7a4e00, emissiveIntensity: 0.45, envMapIntensity: 1.6 });
 function getRow(r) {
-  while (rows.length <= r + AHEAD) rows.push(genRow(rows.length));
+  r = Math.max(0, r | 0);
+  while (rows.length <= r + AHEAD) rows.push(daily ? seeded(() => genRow(rows.length)) : genRow(rows.length));
   return rows[r];
+}
+// ---- daily run: everyone gets the same course each (UTC) day ----
+const DAY0 = Date.UTC(2026, 11, 1);
+const dayNum = () => Math.floor((Date.now() - DAY0) / 864e5) + 1;
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let daily = false, dailyRng = null, dailyDay = 0, dailyMsg = "";
+let dailyData = { day: 0, best: 0, streak: 0, last: 0 };
+try { Object.assign(dailyData, JSON.parse(localStorage.getItem("chickenDaily") || "{}")); } catch (e) {}
+// level generation draws from the day's seed; everything else (effects, timers) stays truly random
+function seeded(fn) { R = dailyRng; try { return fn(); } finally { R = Math.random; } }
+function updateDailyBtn() {
+  const d = dayNum(), b = $("dailyBtn"), played = dailyData.last === d;
+  const streak = dailyData.last >= d - 1 ? dailyData.streak : 0;
+  b.innerHTML = `Daily #${d}<small>${played ? `best today ${dailyData.day === d ? dailyData.best : 0}` : streak ? `${streak}-day streak` : `+${10} coins`}</small>`;
+}
+addEventListener("visibilitychange", () => { if (!document.hidden && ready && state === "title") updateDailyBtn(); });
+function startDaily() {
+  if (!ready || state !== "title") return;
+  updateDailyBtn();
+  daily = true; reset(); hop(0, 1);
+}
+function dailyResult() {   // called once per daily run, when it ends
+  try { Object.assign(dailyData, JSON.parse(localStorage.getItem("chickenDaily") || "{}")); } catch (e) {}
+  const d = dailyDay; dailyMsg = "";
+  if (dailyData.day !== d) { dailyData.day = d; dailyData.best = 0; }
+  const nb = score > dailyData.best; dailyData.best = Math.max(dailyData.best, score);
+  let pay = 0;
+  if (dailyData.last !== d) {
+    dailyData.streak = dailyData.last === d - 1 ? dailyData.streak + 1 : 1; dailyData.last = d;
+    pay = 10 * Math.min(dailyData.streak, 5); addCoins(pay);
+  }
+  try { localStorage.setItem("chickenDaily", JSON.stringify(dailyData)); } catch (e) {}
+  dailyMsg = `Daily #${d}: ${nb ? "new best today" : "best today"} <b>${dailyData.best}</b>` +
+    (pay ? ` · ${dailyData.streak}-day streak <b>+${pay} coins</b>` : ` · come back tomorrow to grow your <b>${dailyData.streak}-day</b> streak`);
 }
 
 function reset() {
+  if (daily) { dailyDay = dayNum(); dailyRng = mulberry32(dailyDay * 9973 + 7); }
   if (rows) for (const row of rows) freeRow(row);
   for (const p of parts || []) { scene.remove(p.m); if (p.m.material && p.m.material.dispose) p.m.material.dispose(); }
   for (const p of fx) { scene.remove(p.m); p.m.material.dispose(); } fx.length = 0;
@@ -1114,7 +1205,7 @@ function reset() {
 
 // ================= input =================
 function startGame() {
-  if (state === "title") { if (browse) { browse = null; setSkin(skinId); } $("missions").classList.add("hide"); state = "play"; $("title").classList.add("hide"); $("hud").classList.remove("hide");
+  if (state === "title") { track(daily ? "run-start/daily" : "run-start"); if (browse) { browse = null; setSkin(skinId); } $("missions").classList.add("hide"); state = "play"; $("title").classList.add("hide"); $("hud").classList.remove("hide");
     $("hint").classList.remove("hide"); setTimeout(() => $("hint").classList.add("fade"), 6000); }
 }
 let ready = false;
@@ -1147,13 +1238,14 @@ function setPaused(v) {
   last = performance.now();
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
-function retry() { if (state === "over" && deadT > 0.9) { reset(); state = "play"; $("over").classList.add("hide"); } }
+function retry() { if (state === "over" && deadT > 0.9) { track(daily ? "run-start/daily" : "run-start"); reset(); state = "play"; $("over").classList.add("hide"); } }
 addEventListener("keydown", e => {
   const k = e.key;
   if (paused) { if (k === " " || k === "Enter" || k === "Escape" || k === "p" || k === "P") setPaused(false); e.preventDefault(); return; }
   if ((k === "Escape" || k === "p" || k === "P") && state === "play") { setPaused(true); return; }
   if (k === "m" || k === "M") { toggleMute(); return; }
   if (k === "c" || k === "C") { toggleCam(); return; }
+  if (k === "n" || k === "N") { toggleMusic(); return; }
   if (state === "over") { if (k === " " || k === "Enter" || k.startsWith("Arrow")) retry(); return; }
   const m = { ArrowUp: [0, 1], w: [0, 1], W: [0, 1], " ": [0, 1], ArrowDown: [0, -1], s: [0, -1], S: [0, -1],
               ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0] }[k];
@@ -1211,7 +1303,7 @@ function henAction() {
     owned.push(k.id);   // save the hen first, then charge, so a failure can never take coins without giving the hen
     try { localStorage.setItem("chickenHens", JSON.stringify(owned)); } catch (e) {}
     addCoins(-k.price);
-    sfx.coin(5); const p = chick.position.clone(); p.y += 0.8; sparkle(p, 5);
+    sfx.coin(5); const p = chick.position.clone(); p.y += 0.8; sparkle(p, 5); track(`hen/${k.id}`);
   }
   skinId = k.id; browse = null; freshHens = freshHens.filter(x => x !== k.id);
   try { localStorage.setItem("chickenSkin", skinId); } catch (e) {}
@@ -1232,12 +1324,41 @@ for (const id of ["hens"]) { $(id).addEventListener("pointerdown", e => e.stopPr
 $("henAct").addEventListener("pointerup", e => { e.stopPropagation(); henAction(); });
 function toTitle() {
   if (state !== "over" || deadT < 0.9) return;
-  reset(); state = "title"; camera.position.set(0, 2.2, 3.5); camX = 0;
+  daily = false; reset(); state = "title"; camera.position.set(0, 2.2, 3.5); camX = 0; updateDailyBtn();
   $("over").classList.add("hide"); $("hud").classList.add("hide"); $("title").classList.remove("hide"); $("missions").classList.remove("hide");
   renderHens();
 }
+const SONGS = [   // root (MIDI), chord shapes (semitones), arpeggio order, tempo, voice
+  { root: 60, prog: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]], arp: [0, 1, 2, 1, 0, 2, 1, 2], bpm: 108, wave: "triangle", hat: true },
+  { root: 57, prog: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], arp: [0, 2, 1, 2, 0, 1, 2, 1], bpm: 96, wave: "triangle", hat: true },
+  { root: 62, prog: [[0, 4, 7, 11], [2, 6, 9, 14], [4, 7, 11, 14], [2, 6, 9, 13]], arp: [0, 2, 3, -1, 1, 3, -1, 2], bpm: 84, wave: "sine", hi: 12 },
+  { root: 53, prog: [[0, 3, 7, 10], [5, 8, 12, 15], [3, 7, 10, 14], [8, 12, 15, 19]], arp: [0, -1, 2, 1, -1, 3, 2, -1], bpm: 80, wave: "square", lp: 1400, hat: true },
+];
+let musicOn = true, mNext = 0, mStep = 0, mLevel = 0;
+try { musicOn = localStorage.getItem("chickenMusic") !== "0"; } catch (e) {}
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+function toggleMusic() {
+  musicOn = !musicOn; try { localStorage.setItem("chickenMusic", musicOn ? "1" : "0"); } catch (e) {}
+  $("musicBtn").classList.toggle("off", !musicOn);
+}
+function music(dt) {
+  if (!actx || muted || paused) return;
+  const want = musicOn && state === "play" ? 1 : 0;
+  mLevel += (want - mLevel) * (1 - Math.exp(-dt * 3));
+  if (mLevel < 0.02) { mNext = 0; return; }
+  const song = SONGS[zoneIdx(P.row)], step = 60 / song.bpm / 2, now = actx.currentTime;
+  if (mNext < now) mNext = now + 0.05;
+  while (mNext < now + 0.5) {
+    const d = mNext - now, ch = song.prog[Math.floor(mStep / 8) % song.prog.length], a = song.arp[mStep % 8], v = 0.022 * mLevel;
+    if (a >= 0) tone(midi(song.root + 12 + (song.hi || 0) + ch[a % ch.length]), step * 0.9, { type: song.wave, vol: v, delay: d, lp: song.lp || 0, attack: 0.01 });
+    if (mStep % 4 === 0) tone(midi(song.root - 12 + ch[0]), step * 3.6, { type: "sine", vol: v * 1.6, delay: d, attack: 0.02 });
+    if (song.hat && mStep % 2 === 1) noise(0.04, { vol: v * 0.5, f: 8000, type: "highpass", delay: d });
+    mNext += step; mStep++;
+  }
+}
 function toggleCam() { camMode = (camMode + 1) % 2; try { localStorage.setItem("chickenCam", camMode); } catch (e) {} }
-for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startMsg", () => hop(0, 1)], ["retry", retry], ["toHens", toTitle], ["resume", () => setPaused(false)]]) {
+$("musicBtn").classList.toggle("off", !musicOn);
+for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startMsg", () => hop(0, 1)], ["retry", retry], ["toHens", toTitle], ["share", shareScore], ["dailyBtn", startDaily], ["musicBtn", toggleMusic], ["resume", () => setPaused(false)]]) {
   const el = $(id);
   el.addEventListener("pointerdown", e => e.stopPropagation());
   el.addEventListener("pointerup", e => { e.stopPropagation(); fn(); });
@@ -1277,6 +1398,24 @@ function addCoins(n) {
   $("coinN").textContent = wallet;
   if (state === "title") updateTitleBest();
 }
+// anonymous game events for the shared GoatCounter dashboard (counts only, nothing personal; skipped on localhost)
+function track(name) {
+  try { if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: location.host + "/event/" + name, title: name, event: true }); } catch (e) {}
+}
+const rowBucket = r => r < 10 ? "0-9" : r < 25 ? "10-24" : r < 50 ? "25-49" : r < 100 ? "50-99" : r < 150 ? "100-149" : r < 200 ? "150-199" : "200+";
+async function shareScore() {
+  const text = `I scored ${score} in Chicken Cross${daily ? " (daily run)" : ""}. Can you beat it?`, url = "https://chicken.sala.company/";
+  track("share");
+  try {
+    if (navigator.share) {
+      try { await navigator.share({ title: "Chicken Cross", text, url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }   // otherwise fall back to copying
+    }
+    await navigator.clipboard.writeText(text + " " + url); $("share").textContent = "Copied!";
+  } catch (e) { $("share").textContent = "Copy failed"; }
+  setTimeout(() => $("share").textContent = "Share", 1800);
+}
+addEventListener("appinstalled", () => track("installed"));
 // keep coins and hens in step when the game is open in two tabs
 addEventListener("storage", e => {
   if (e.key === "chickenCoins") { wallet = +e.newValue || 0; $("coinN").textContent = wallet; if (state === "title") renderHens(); }
@@ -1329,7 +1468,7 @@ function mprog(type, v, add) {
     m.prog = add ? m.prog + v : Math.max(m.prog, v);
     if (m.prog >= m.n) {
       m.prog = m.n; m.done = true; mSteps[type] = (mSteps[type] || 0) + 1;
-      addCoins(m.pay); mdoneQ.push(m);
+      addCoins(m.pay); mdoneQ.push(m); track(`mission/${type}-${m.n}`);
     }
   }
   saveMissions();
@@ -1388,6 +1527,8 @@ function spawnParts(pos, color, n, size, up) {
 function die(c) {
   if (!P.alive) return;
   P.alive = false; cause = c; state = "over"; deadT = 0; shake = 0.35;
+  track(`death/${c}`); track(`run-rows/${rowBucket(maxRow)}`);
+  if (daily) dailyResult(); else dailyMsg = "";
   if (score > best) { best = score; try { localStorage.setItem("chickenBest3d", best); } catch (e) {} }
   const pos = chick.position.clone(); pos.y += 0.6;
   if (c === "drown") { spawnParts(pos, 0xbfe4ff, 22, 0.12, 6); sfx.splash(true); }
@@ -1493,7 +1634,7 @@ function updateWorld(dt, time) {
         if (state === "play" && Math.abs(r - P.row) < 8) sfx.trainHorn(1 - Math.abs(r - P.row) / 8, -row.dir * 0.5);
       } else if (tr.state === "pass") {
         tr.x += row.dir * tr.speed * dt;
-        if (tr.x > COLS + 14 || tr.x < -tr.w - 14) { tr.state = "wait"; tr.timer = rnd(2, 5); }
+        if (tr.x > COLS + 14 || tr.x < -tr.w - 14) { tr.state = "wait"; tr.timer = 2 + row.trng() * 3; }
       }
       tr.m.visible = tr.state === "pass";
       tr.m.position.x = tileX(tr.x + tr.w / 2);
@@ -1587,6 +1728,7 @@ function update(dt, time) {
         wallet >= nx.price ? `You can unlock <b>${nx.name}</b> now! Tap <b>Hens</b>.` :
         `<b>${nx.price - wallet}</b> more coins to unlock <b>${nx.name}</b>`;
       $("overMissions").innerHTML = missionHTML("Missions");
+      $("dailyInfo").innerHTML = dailyMsg;
       freshHens = SKINS.filter(x => !owned.includes(x.id) && wallet >= x.price && walletAtStart < x.price).map(x => x.id);
     }
   }
@@ -1739,16 +1881,34 @@ loadModels().then(() => {
   buildMeadow();
   reset(); ready = true;
   const b = $("startMsg"); b.disabled = false; b.textContent = "Play"; b.classList.add("pulse");
+  $("dailyBtn").disabled = false; updateDailyBtn();
   $("loadbar").classList.add("hide");
   if (HEN) renderHens();
   $("missions").classList.remove("hide");
   requestAnimationFrame(frame);
+  setTimeout(() => lateCars(), 1500);
 });
 window.__game = { get state() { return state; }, get score() { return score; }, get paused() { return paused; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; },
   // test hook: advance the simulation by `sec` seconds at 60 fps (rAF is throttled in background tabs)
   tick(sec) { let t = performance.now() / 1000; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, t); updateFx(1 / 60); } clearView(); renderer.render(scene, camera); },
   resume: () => setPaused(false), get P() { return P; }, get wallet() { return wallet; }, set wallet(v) { wallet = v; }, setSkin, renderHens, henAction, toTitle, get skin() { return skin.id; }, offs: () => [HAT_OFF, GLASS_OFF], get cam() { return cam; }, set cam(v) { cam = v; }, ZONES, getRow: r => getRow(r), set idle(v) { idle = v; }, get missions() { return missions; }, mprog };
 })();
+</script>
+<script>
+  if ("serviceWorker" in navigator && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname))
+    addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+</script>
+<!-- GoatCounter analytics (not loaded on localhost; paths are prefixed with the host so all *.sala.company apps share one dashboard) -->
+<script>
+  (function () {
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
+    window.goatcounter = { endpoint: 'https://salacompany.goatcounter.com/count', path: function (p) { return location.host + p; } };
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://gc.zgo.at/count.js';
+    s.setAttribute('data-goatcounter', 'https://salacompany.goatcounter.com/count');
+    document.body.appendChild(s);
+  })();
 </script>
 </body>
 </html>

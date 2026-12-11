@@ -17,6 +17,7 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 | Hop forward | `↑`, `W` or `Space` | Tap |
 | Hop left / right / back | `←` `→` `↓` or `A` `D` `S` | Swipe |
 | Switch camera (overhead / chase) | `C` | Camera button |
+| Music on/off | `N` | Note button |
 | Mute | `M` | Speaker button |
 | Pause | `P` or `Esc` (also pauses when you switch tabs) | Switch apps |
 
@@ -40,16 +41,20 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
   | Golden Hen | 1000 | Solid gold with a crown |
 
   Looks only: every hen plays the same.
+- **Daily run:** the **Daily #** button starts the course of the day, the same for every player. Your first daily run each day pays a streak bonus: 10 coins on day 1, up to 50 coins from day 5 on, as long as you don't skip a day.
 - **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
-Your best score, coins, hens and missions are saved in the browser.
+Your best score, coins, hens, missions and daily streak are saved in the browser.
+
+**Share and install:** the Share button on the game-over screen sends your score through your phone's share sheet (or copies it on a computer). The game can be installed to a phone's home screen or as a desktop app from the browser menu, and it keeps working offline after the first visit. On iPhone the home-screen app keeps its own save, separate from Safari.
 
 ## What's inside
 
 - **Engine:** [Three.js](https://threejs.org) r128, vendored in `lib/`. No build step, no dependencies. The whole game is one `index.html`.
-- **Sound:** every effect is synthesised live with the Web Audio API (horns, train, splashes, engine noise), so there are no audio files to download.
+- **Sound and music:** every effect and the music are synthesised live with the Web Audio API (horns, train, splashes, a short loop for each zone), so there are no audio files to download.
 - **Rendering:** physically based materials, ACES tone mapping, soft shadows from a sun that follows the hen, and image-based lighting from a photographed sky.
-- **Assets:** prepared in [Blender](https://www.blender.org): decimated for the web, re-materialed, and exported as glTF with WebP textures.
+- **Assets:** prepared in [Blender](https://www.blender.org): decimated for the web, re-materialed, and exported as glTF with WebP textures. Static models are then stored with `KHR_mesh_quantization` (16-bit positions, 8-bit normals), which roughly halves their size. Six vehicles load before Play; the rest stream in during the first run.
+- **Offline and stats:** `sw.js` caches the game for offline play (pages network-first, assets cache-first with background refresh). Anonymous visit and game-event counts (runs, how far, causes of death, unlocks) go to the shared GoatCounter dashboard; nothing personal is sent, and nothing is sent from localhost.
 
 ```
 index.html          game: rendering, logic, UI
@@ -60,6 +65,9 @@ models/rail/        freight train and river logs
 models/scenery/     trees, shrubs, ferns, rocks, stumps, street lamps, hydrants
 textures/           grass, asphalt, gravel (colour, normal, roughness)
 hdri/               sky for background and lighting
+icons/              app icons (rendered from the hen in Blender)
+sw.js               service worker (offline play)
+manifest.webmanifest  install metadata
 docs/               screenshots
 ```
 
