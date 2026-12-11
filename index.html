@@ -4,46 +4,111 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Chicken Cross</title>
+<meta name="description" content="A 3D road-crossing game: hop a hen across traffic, rivers and railways. Free in your browser.">
+<meta name="theme-color" content="#0d0f12">
+<meta property="og:title" content="Chicken Cross">
+<meta property="og:description" content="Hop a hen across traffic, rivers and railways. A free 3D browser game.">
+<meta property="og:image" content="https://chicken.sala.company/docs/screenshot-play.jpg">
+<meta property="og:url" content="https://chicken.sala.company/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐔</text></svg>">
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;
-    font-family:"Arial Black","Helvetica Neue",system-ui,sans-serif;-webkit-user-select:none;user-select:none;color:#fff}
+  :root{--amber:#ffb627;--red:#ff3b30;--glass:rgba(14,16,20,.55);--line:rgba(255,255,255,.14);
+        --display:"SF Pro Display","Helvetica Neue","Segoe UI",system-ui,sans-serif;
+        --text:"SF Pro Text","Helvetica Neue","Segoe UI",system-ui,sans-serif}
+  html,body{margin:0;height:100%;background:#0d0f12;overflow:hidden;touch-action:none;font-family:var(--text);
+    -webkit-user-select:none;user-select:none;color:#fff;-webkit-font-smoothing:antialiased}
   canvas{display:block}
-  .ui{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
   .hide{display:none!important}
-  #score{position:fixed;top:14px;left:22px;font-size:54px;letter-spacing:1px;text-shadow:0 3px 0 #000,0 0 18px rgba(0,0,0,.6)}
-  #best{position:fixed;top:78px;left:24px;font-size:16px;color:#ffd24a;text-shadow:0 2px 0 #000}
-  #hint{position:fixed;bottom:12px;right:16px;font:600 13px system-ui,sans-serif;opacity:.75;text-shadow:0 1px 2px #000}
-  .panel{background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,.65));padding:34px 46px;border-radius:6px;backdrop-filter:blur(3px)}
-  h1{margin:0;font-size:clamp(46px,9vw,96px);line-height:.9;letter-spacing:2px;color:#fff;
-     text-shadow:3px 3px 0 #000,-1px -1px 0 #000,0 0 30px rgba(255,170,60,.6);font-style:italic}
-  h1 span{color:#ffb300}
-  .sub{font:600 16px system-ui,sans-serif;margin-top:16px;opacity:.9;line-height:1.6}
-  .blink{margin-top:26px;font-size:22px;color:#9dff7a;animation:b 1s steps(2) infinite;text-shadow:0 2px 0 #000}
-  @keyframes b{50%{opacity:0}}
-  #wasted{font-size:clamp(54px,11vw,120px);color:#e0322b;font-style:italic;letter-spacing:3px;
-     text-shadow:3px 3px 0 #000,0 0 30px rgba(0,0,0,.8)}
-  #overInfo{font-size:26px;margin-top:10px;text-shadow:0 2px 0 #000}
-  #overInfo b{color:#ffd24a}
-  #vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.45) 100%)}
+  .glass{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3)}
+  .ui{position:fixed;inset:0;pointer-events:none;display:flex}
+  /* cinematic bars + vignette */
+  #vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 58%,rgba(0,0,0,.5) 100%)}
+  .bars::before,.bars::after{content:"";position:fixed;left:0;right:0;height:9vh;background:#000;z-index:-1;animation:bar .7s cubic-bezier(.2,.8,.2,1) both}
+  .bars::before{top:0}.bars::after{bottom:0;animation-name:barB}
+  @keyframes bar{from{transform:translateY(-100%)}}@keyframes barB{from{transform:translateY(100%)}}
   #deathTint{position:fixed;inset:0;pointer-events:none;background:#000;opacity:0;transition:opacity .8s;mix-blend-mode:saturation}
+  /* ---- title ---- */
+  #title{align-items:flex-end;justify-content:flex-start;padding:0 6vw 14vh;box-sizing:border-box;
+         background:linear-gradient(0deg,rgba(0,0,0,.72) 0%,rgba(0,0,0,.25) 45%,transparent 70%)}
+  .kicker{font:700 12px/1 var(--text);letter-spacing:.32em;text-transform:uppercase;color:var(--amber);margin-bottom:14px;display:flex;align-items:center;gap:10px}
+  .kicker::before{content:"";width:34px;height:2px;background:var(--amber)}
+  h1{margin:0;font:900 italic clamp(58px,11vw,132px)/.84 var(--display);letter-spacing:-.035em;text-transform:uppercase;
+     text-shadow:0 6px 30px rgba(0,0,0,.45)}
+  h1 span{display:block;color:transparent;-webkit-text-stroke:2px #fff;padding-left:.12em}
+  .tag{margin:20px 0 0;max-width:30em;font:500 17px/1.5 var(--text);color:rgba(255,255,255,.82)}
+  .keys{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+  .chip{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;font:600 13px var(--text);color:rgba(255,255,255,.9)}
+  kbd{font:700 11px var(--text);min-width:18px;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);text-align:center}
+  .start{margin-top:30px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .cta{pointer-events:auto;cursor:pointer;border:0;font:800 15px var(--text);letter-spacing:.14em;text-transform:uppercase;color:#111;
+       background:var(--amber);padding:16px 30px;border-radius:999px;box-shadow:0 10px 30px rgba(255,182,39,.35);transition:transform .15s}
+  .cta:hover{transform:translateY(-2px)}
+  .cta[disabled]{background:rgba(255,255,255,.18);color:rgba(255,255,255,.75);box-shadow:none;cursor:default}
+  .pulse{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 10px 44px rgba(255,182,39,.7)}}
+  #titleBest{font:700 13px var(--text);letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.7)}
+  #titleBest b{color:var(--amber);font-size:18px;margin-left:6px}
+  #loadbar{width:min(340px,70vw);height:3px;border-radius:3px;background:rgba(255,255,255,.15);margin-top:18px;overflow:hidden}
+  #loadbar i{display:block;height:100%;width:0;background:var(--amber);transition:width .25s}
+  /* ---- HUD ---- */
+  #hud{position:fixed;top:max(16px,env(safe-area-inset-top));left:16px;padding:10px 18px 12px;border-radius:16px;min-width:84px}
+  .lbl{font:700 10px var(--text);letter-spacing:.28em;color:rgba(255,255,255,.6);text-transform:uppercase}
+  #score{font:900 italic 46px/1 var(--display);letter-spacing:-.03em;margin-top:4px;font-variant-numeric:tabular-nums}
+  #best{font:700 11px var(--text);letter-spacing:.18em;color:var(--amber);margin-top:4px}
+  #tools{z-index:5;position:fixed;top:max(16px,env(safe-area-inset-top));right:16px;display:flex;gap:8px}
+  .icon{pointer-events:auto;cursor:pointer;width:44px;height:44px;border-radius:14px;color:#fff;font-size:18px;display:grid;place-items:center;padding:0}
+  .icon.off{opacity:.5}
+  #hint{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:999px;
+        font:600 12px var(--text);color:rgba(255,255,255,.85);white-space:nowrap;transition:opacity .6s}
+  #hint.fade{opacity:0}
+  /* ---- game over ---- */
+  #over{flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at center,rgba(0,0,0,.25),rgba(0,0,0,.6))}
+  #wasted{font:900 italic clamp(64px,13vw,150px)/.9 var(--display);letter-spacing:-.04em;color:var(--red);text-transform:uppercase;
+          text-shadow:0 8px 40px rgba(0,0,0,.6);animation:slam .5s cubic-bezier(.2,1.6,.4,1) both}
+  @keyframes slam{from{transform:scale(1.6);opacity:0}}
+  #cause{font:600 16px var(--text);letter-spacing:.06em;color:rgba(255,255,255,.8);margin-top:10px}
+  #overInfo{display:flex;gap:12px;margin-top:28px}
+  .stat{padding:14px 26px;border-radius:16px;min-width:90px}
+  .stat b{display:block;font:900 italic 40px/1.05 var(--display);margin-top:4px}
+  .stat.newbest{border-color:var(--amber)}.stat.newbest b{color:var(--amber)}
+  #retry{margin-top:30px}
+  @media (max-width:640px){
+    #title{padding:0 22px 12vh}.tag{font-size:15px}.keys .desk{display:none}
+    #hint{display:none}
+  }
+  @media (hover:none){.keys .desk{display:none}}
+  @media (hover:hover){.keys .touch{display:none}}
 </style>
 </head>
 <body>
 <div id="vignette"></div>
 <div id="deathTint"></div>
-<div id="score" class="hide">0</div>
-<div id="best" class="hide"></div>
-<div id="hint">↑←↓→ / WASD / swipe · C camera · M mute</div>
-<div id="title" class="ui"><div class="panel">
-  <h1>CHICKEN<br><span>CROSS</span></h1>
-  <div class="sub">Tap / ↑ / Space to hop · Swipe or arrows to move<br>Dodge traffic, ride the logs, beat the train.</div>
-  <div class="blink" id="startMsg">LOADING…</div>
-  <div class="sub" id="titleBest"></div>
+<div id="hud" class="glass hide"><div class="lbl">Score</div><div id="score">0</div><div id="best"></div></div>
+<div id="tools">
+  <button class="icon glass" id="camBtn" title="Switch camera (C)" aria-label="Switch camera"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></button>
+  <button class="icon glass" id="muteBtn" title="Mute (M)" aria-label="Mute"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg></button>
+</div>
+<div id="hint" class="glass hide">↑ ← ↓ → or WASD to hop · C camera · M mute</div>
+<div id="title" class="ui bars"><div>
+  <div class="kicker">A road-crossing game</div>
+  <h1>Chicken<span>Cross</span></h1>
+  <p class="tag">Get one brave hen across the highway, the river and the freight line. Every row forward is a point.</p>
+  <div class="keys">
+    <span class="chip glass desk"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hop</span>
+    <span class="chip glass desk"><kbd>Space</kbd> forward</span>
+    <span class="chip glass desk"><kbd>C</kbd> camera <kbd>M</kbd> mute</span>
+    <span class="chip glass touch">Tap to hop forward · swipe to turn</span>
+  </div>
+  <div class="start">
+    <button class="cta" id="startMsg" disabled>Loading…</button>
+    <div id="titleBest"></div>
+  </div>
+  <div id="loadbar"><i></i></div>
 </div></div>
 <div id="over" class="ui hide">
-  <div id="wasted">WASTED</div>
+  <div id="wasted">Wasted</div>
+  <div id="cause"></div>
   <div id="overInfo"></div>
-  <div class="blink" id="retry">TAP / SPACE TO RETRY</div>
+  <button class="cta" id="retry">Try again</button>
 </div>
 <script src="lib/three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
@@ -390,7 +455,8 @@ function loadModels() {
       const pm = new THREE.PMREMGenerator(renderer);
       scene.environment = pm.fromEquirectangular(t).texture; t.dispose(); pm.dispose(); res();
     }, undefined, () => res())));
-  return Promise.all(pending);
+  let done = 0;
+  return Promise.all(pending.map(p => p.then(() => { $("loadbar").firstChild.style.width = (++done / pending.length * 100) + "%"; })));
 }
 
 // ================= scenery props (Poly Haven, optimised in Blender) =================
@@ -625,7 +691,8 @@ function reset() {
 
 // ================= input =================
 function startGame() {
-  if (state === "title") { state = "play"; $("title").classList.add("hide"); $("score").classList.remove("hide"); $("best").classList.remove("hide"); }
+  if (state === "title") { state = "play"; $("title").classList.add("hide"); $("hud").classList.remove("hide");
+    $("hint").classList.remove("hide"); setTimeout(() => $("hint").classList.add("fade"), 6000); }
 }
 let ready = false;
 function hop(dx, dr) {
@@ -647,13 +714,21 @@ function hop(dx, dr) {
 function retry() { if (state === "over" && deadT > 0.9) { reset(); state = "play"; $("over").classList.add("hide"); } }
 addEventListener("keydown", e => {
   const k = e.key;
-  if (k === "m" || k === "M") { muted = !muted; return; }
-  if (k === "c" || k === "C") { camMode = (camMode + 1) % 2; return; }
+  if (k === "m" || k === "M") { toggleMute(); return; }
+  if (k === "c" || k === "C") { toggleCam(); return; }
   if (state === "over") { if (k === " " || k === "Enter" || k.startsWith("Arrow")) retry(); return; }
   const m = { ArrowUp: [0, 1], w: [0, 1], W: [0, 1], " ": [0, 1], ArrowDown: [0, -1], s: [0, -1], S: [0, -1],
               ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0], ArrowRight: [1, 0], d: [1, 0], D: [1, 0] }[k];
   if (m) { e.preventDefault(); hop(m[0], m[1]); }
 });
+const ICON_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/></svg>', ICON_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>';
+function toggleMute() { muted = !muted; $("muteBtn").innerHTML = muted ? ICON_OFF : ICON_ON; $("muteBtn").classList.toggle("off", muted); }
+function toggleCam() { camMode = (camMode + 1) % 2; }
+for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startMsg", () => hop(0, 1)], ["retry", retry]]) {
+  const el = $(id);
+  el.addEventListener("pointerdown", e => e.stopPropagation());
+  el.addEventListener("pointerup", e => { e.stopPropagation(); fn(); });
+}
 let sx = 0, sy = 0, down = false;
 addEventListener("pointerdown", e => { down = true; sx = e.clientX; sy = e.clientY; });
 addEventListener("pointerup", e => {
@@ -766,8 +841,11 @@ function update(dt, time) {
     deadT += dt;
     if (deadT > 0.9 && $("over").classList.contains("hide")) {
       $("over").classList.remove("hide");
-      $("wasted").textContent = { squash: "WASTED", train: "WASTED", drown: "DROWNED", eagle: "SNATCHED" }[cause] || "WASTED";
-      $("overInfo").innerHTML = `Score <b>${score}</b> &nbsp;·&nbsp; ${score >= best && score > 0 ? "<b>NEW BEST!</b>" : "Best " + best}`;
+      $("wasted").textContent = { squash: "Wasted", train: "Wasted", drown: "Drowned", eagle: "Snatched" }[cause] || "Wasted";
+      $("cause").textContent = { squash: "Flattened by traffic", train: "Lost a fight with a freight train", drown: "Swept away by the river", eagle: "Too slow: an eagle swooped in" }[cause] || "";
+      const nb = score >= best && score > 0;
+      $("overInfo").innerHTML = `<div class="stat glass"><div class="lbl">Score</div><b>${score}</b></div>` +
+        `<div class="stat glass${nb ? " newbest" : ""}"><div class="lbl">${nb ? "New best" : "Best"}</div><b>${best}</b></div>`;
     }
   }
   $("best").textContent = "BEST " + Math.max(best, score);
@@ -846,7 +924,7 @@ function buildMeadow() {
     if (pr) { pr.position.set(x, 0, z); g.add(pr); }
   }
 }
-$("titleBest").textContent = best ? "Best: " + best : "";
+if (best) $("titleBest").innerHTML = `Best <b>${best}</b>`;
 let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05); last = now;
@@ -858,7 +936,8 @@ loadModels().then(() => {
   if (HEN) installHen();
   buildMeadow();
   reset(); ready = true;
-  $("startMsg").textContent = "PRESS TO START";
+  const b = $("startMsg"); b.disabled = false; b.textContent = "Play"; b.classList.add("pulse");
+  $("loadbar").classList.add("hide");
   requestAnimationFrame(frame);
 });
 window.__game = { get state() { return state; }, get score() { return score; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; } };

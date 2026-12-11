@@ -1,15 +1,68 @@
 # Chicken Cross
 
-Play: https://chicken.sala.company
+**Play it now: [chicken.sala.company](https://chicken.sala.company)**
 
-A 3D road-crossing game with a third-person chase camera. Hop forward, dodge cars, trucks and trains, and ride logs across rivers. Built with Three.js (vendored in `lib/`), real-time shadows, fog and a golden-hour sky.
+A 3D road-crossing game that runs in the browser. Guide one hen across highways, rivers and railway lines, one hop at a time. Every row forward scores a point. Get hit by traffic, fall in the river, get caught by the train, or take too long, and it's over.
 
-Models (all CC0):
-- Vehicles: realistic CC0 models from [Mint](https://mint.gg/free-3d-models/category/cars), decimated and re-textured for the web in Blender (`models/cars/`)
-- Hen: [Chicken (animated)](https://opengameart.org/content/chicken-animated) by Čestmír Dammer, texture derived from photos by Rick Hoppmann; converted to GLB with Blender (`models/chicken/`)
+![Gameplay](docs/screenshot-play.jpg)
 
-**Play:** https://jamalxcode.github.io/crossyroad/
+| Title screen | Game over |
+|---|---|
+| ![Title screen](docs/screenshot-title.jpg) | ![Game over](docs/screenshot-over.jpg) |
 
-**Controls:** arrow keys / WASD / Space, or swipe and tap on mobile. `C` switches between the chase cam and a high cam. `M` mutes.
-- Scenery, ground textures and sky: [Poly Haven](https://polyhaven.com) photoscans, decimated in Blender (`models/scenery/`, `textures/`, `hdri/`)
-- Train and river logs: modelled in Blender with Poly Haven textures (pine bark, container side, rusty metal) (`models/rail/`)
+## How to play
+
+| | Desktop | Mobile |
+|---|---|---|
+| Hop forward | `↑`, `W` or `Space` | Tap |
+| Hop left / right / back | `←` `→` `↓` or `A` `D` `S` | Swipe |
+| Switch camera (chase / high) | `C` | Camera button |
+| Mute | `M` | Speaker button |
+
+- **Roads:** 17 realistic cars, vans and trucks, each at real-world length and speed varying by lane.
+- **Rivers:** you can't swim. Ride the floating logs, and don't drift off the edge of the screen.
+- **Railways:** when the signal lights flash, a freight train is coming.
+- **Don't stall:** if you wait too long, an eagle takes you.
+
+Your best score is saved in the browser.
+
+## What's inside
+
+- **Engine:** [Three.js](https://threejs.org) r128, vendored in `lib/`. No build step, no dependencies. The whole game is one `index.html`.
+- **Rendering:** physically based materials, ACES tone mapping, soft shadows from a sun that follows the hen, and image-based lighting from a photographed sky.
+- **Assets:** prepared in [Blender](https://www.blender.org): decimated for the web, re-materialed, and exported as glTF with WebP textures.
+
+```
+index.html          game: rendering, logic, UI
+lib/                three.js + GLTF/RGBE loaders
+models/cars/        traffic (glTF)
+models/chicken/     animated hen (idle, walk, eat, die)
+models/rail/        freight train and river logs
+models/scenery/     trees, shrubs, ferns, rocks, stumps, street lamps, hydrants
+textures/           grass, asphalt, gravel (colour, normal, roughness)
+hdri/               sky for background and lighting
+docs/               screenshots
+```
+
+## Run it locally
+
+Any static file server works. For example:
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000. Opening `index.html` straight from disk won't load the models, because browsers block `file://` requests.
+
+## Hosting
+
+The game deploys from `main` with GitHub Pages and is served at the custom domain in `CNAME`.
+
+## Credits
+
+All third-party assets are CC0 (public domain).
+
+- **Vehicles:** [Mint](https://mint.gg/free-3d-models/category/cars). Decimated and re-textured in Blender. (`models/cars/`)
+- **Hen:** [Chicken (animated)](https://opengameart.org/content/chicken-animated) by Čestmír Dammer, with a texture derived from photos by Rick Hoppmann. Converted to glTF in Blender. (`models/chicken/`)
+- **Scenery, ground textures and sky:** [Poly Haven](https://polyhaven.com) photoscans and HDRI, decimated in Blender. (`models/scenery/`, `textures/`, `hdri/`)
+- **Train and logs:** modelled in Blender for this game with Poly Haven textures (pine bark, container side, rusty metal). (`models/rail/`)
