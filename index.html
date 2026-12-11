@@ -98,6 +98,23 @@
   .edge{position:fixed;top:0;bottom:0;width:22vw;pointer-events:none;opacity:0}
   #edgeL{left:0;background:linear-gradient(90deg,rgba(255,40,30,.7),transparent)}
   #edgeR{right:0;background:linear-gradient(270deg,rgba(255,40,30,.7),transparent)}
+  /* ---- missions ---- */
+  #missions{position:fixed;top:max(76px,calc(env(safe-area-inset-top) + 76px));right:18px;width:300px;padding:14px 16px;border-radius:18px;z-index:2;pointer-events:none}
+  #missions.hide{display:none}
+  .mh{font:700 11px var(--text);letter-spacing:.24em;text-transform:uppercase;color:var(--amber);margin-bottom:10px;display:flex;justify-content:space-between}
+  .ms{margin-top:10px}.ms:first-of-type{margin-top:0}
+  .mt{display:flex;justify-content:space-between;gap:10px;font:600 13px/1.3 var(--text)}
+  .mr{flex:none;display:inline-flex;align-items:center;gap:4px;font:800 12px var(--text);color:#ffc83d}
+  .mb{height:5px;border-radius:5px;background:rgba(255,255,255,.14);margin-top:6px;overflow:hidden}.mb i{display:block;height:100%;background:var(--amber);border-radius:5px}
+  .ms.done .mt{color:#9be37a}.ms.done .mb i{background:#7fd35a}
+  .mp{font:600 11px var(--text);color:rgba(255,255,255,.6);margin-top:4px}
+  #overMissions{width:min(340px,86vw);margin:18px auto 0;text-align:left;padding:14px 16px;border-radius:16px}
+  #overMissions .mp{display:none}#overMissions .ms{margin-top:8px}
+  @media (max-height:600px){#overMissions{display:none}}
+  #mdone{position:fixed;left:50%;top:max(84px,calc(env(safe-area-inset-top) + 84px));transform:translate(-50%,-14px);opacity:0;transition:opacity .35s,transform .35s;
+         padding:10px 18px;border-radius:999px;font:700 14px var(--text);display:flex;align-items:center;gap:10px;pointer-events:none;z-index:4;white-space:nowrap;border:1px solid #7fd35a}
+  #mdone.show{opacity:1;transform:translate(-50%,0)}#mdone .ck{color:#7fd35a;font-size:16px}
+  @media (max-width:700px){#missions{left:14px;right:14px;width:auto;top:max(70px,calc(env(safe-area-inset-top) + 70px))}}
   #zone{position:fixed;left:0;right:0;top:22%;text-align:center;pointer-events:none;opacity:0;transform:scale(.92);transition:opacity .5s,transform .5s;z-index:3}
   #zone.show{opacity:1;transform:none}
   #zone .k{font:700 12px var(--text);letter-spacing:.32em;text-transform:uppercase;color:var(--amber)}
@@ -152,6 +169,8 @@
 </div></div>
 <div id="danger"></div><div id="edgeL" class="edge"></div><div id="edgeR" class="edge"></div>
 <div id="tip" class="glass"></div>
+<div id="missions" class="glass hide"></div>
+<div id="mdone" class="glass"></div>
 <div id="zone"><div class="k"></div><div class="n"></div></div>
 <div id="paused" class="ui hide"><h2>Paused</h2><button class="cta" id="resume">Resume</button></div>
 <div id="over" class="ui hide">
@@ -159,6 +178,7 @@
   <div id="cause"></div>
   <div id="overInfo"></div>
   <div id="nextHen"></div>
+  <div id="overMissions" class="glass"></div>
   <div style="margin-top:22px"><button class="cta" id="retry">Try again</button><button class="ghostBtn" id="toHens">Hens</button></div>
 </div>
 <script src="lib/three.min.js"></script>
@@ -554,7 +574,7 @@ const zoneIdx = r => Math.floor(Math.max(0, r) / ZONE_LEN) % ZONES.length;
 let curZone = ZONES[0];
 const zoneMats = new Map();
 function zmat(key, make) { if (!zoneMats.has(key)) zoneMats.set(key, make()); return zoneMats.get(key); }
-function whenImg(tex, cb) { const i = tex.image; if (i && (i.width || i.naturalWidth) && (i.complete !== false)) cb(); else setTimeout(() => whenImg(tex, cb), 150); }
+function whenImg(tex, cb, n = 0) { const i = tex.image; if (i && (i.width || i.naturalWidth) && (i.complete !== false)) cb(); else if (n < 200) setTimeout(() => whenImg(tex, cb, n + 1), 150); }
 function zoneGrass(z, odd) {
   if (!z.grass) return odd ? mat.grassA : mat.grassB;
   return zmat("grass" + z.name + odd, () => {
@@ -610,7 +630,7 @@ for (let i = 0; i < WX_N; i++) { wxPos[i * 3] = rnd(-.5, .5) * WX_BOX[0]; wxPos[
 wxGeo.setAttribute("position", new THREE.BufferAttribute(wxPos, 3)); wxGeo.setAttribute("color", new THREE.BufferAttribute(wxCol, 3));
 const wxMat = new THREE.PointsMaterial({ map: glowTex, size: 0.16, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
 const wx = new THREE.Points(wxGeo, wxMat); wx.frustumCulled = false; scene.add(wx);
-let wxKind = null, wxT = 0;
+let wxKind = null, wxT = 0, wxBase = 0;
 function setWx(kind) {
   wxKind = kind; if (!kind) return;
   const pal = { snow: [0xffffff, 0xeaf3ff], leaves: [0xff7a1f, 0xe0461c, 0xffb22e, 0x9a3a14], fireflies: [0xd8ff6a, 0xfff07a] }[kind];
@@ -622,7 +642,7 @@ function setWx(kind) {
 }
 const atm = { fog: new THREE.Color(), sunC: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color() };
 let zoneShown = 0, zoneBannerT = 0;
-function updateAtmos(dt, row, snap) {
+function updateAtmos(dt, row, snap, henRow = 0) {
   const z = ZONES[zoneIdx(row)], k = snap ? 1 : Math.min(1, dt * 0.6);
   atm.fog.lerp(LIN(z.fog), k); scene.fog.color.copy(atm.fog);
   sun.color.lerp(LIN(z.sun[0]), k); sun.intensity += (z.sun[1] - sun.intensity) * k;
@@ -630,8 +650,9 @@ function updateAtmos(dt, row, snap) {
   renderer.toneMappingExposure += (z.exp - renderer.toneMappingExposure) * k;
   // weather fades out, swaps kind, fades back in
   const want = z.fx || null;
-  if (want !== wxKind) { wxMat.opacity = Math.max(0, wxMat.opacity - dt * 1.2); if (wxMat.opacity <= 0 || snap) { setWx(want); wxMat.opacity = 0; } }
-  else if (wxKind) wxMat.opacity = Math.min(wxKind === "fireflies" ? 1 : 0.9, wxMat.opacity + dt * 0.5);
+  if (want !== wxKind) { wxBase = wxMat.opacity = Math.max(0, wxMat.opacity - dt * 1.2); if (wxMat.opacity <= 0 || snap) { setWx(want); wxBase = wxMat.opacity = 0; } }
+  else if (wxKind) wxBase = Math.min(wxKind === "fireflies" ? 1 : 0.9, wxBase + dt * 0.5);
+  if (want === wxKind) wxMat.opacity = wxBase * (wxKind === "fireflies" ? 0.75 + Math.sin(wxT * 5) * 0.25 : 1);
   wx.visible = !!wxKind && wxMat.opacity > 0.01;
   if (wx.visible) {
     wxT += dt; wx.position.set(camX, 0, chick.position.z - 6);
@@ -644,15 +665,15 @@ function updateAtmos(dt, row, snap) {
       for (const [a, B] of [[0, WX_BOX[0]], [2, WX_BOX[2]]]) { if (wxPos[j + a] > B / 2) wxPos[j + a] -= B; else if (wxPos[j + a] < -B / 2) wxPos[j + a] += B; }
     }
     wxGeo.attributes.position.needsUpdate = true;
-    if (wxKind === "fireflies") wxMat.opacity *= 0.85 + Math.sin(wxT * 5) * 0.15;
   }
   // banner when the hen first enters a new zone
-  const zi = Math.floor(Math.max(0, row) / ZONE_LEN);
+  const zi = Math.floor(Math.max(0, henRow) / ZONE_LEN);
   if (state === "play" && zi > zoneShown) {
-    zoneShown = zi; zoneBannerT = 3;
+    zoneShown = zi; zoneBannerT = 3; mprog("zone", zi); const z = ZONES[zi % ZONES.length];
     const el = $("zone"); el.querySelector(".k").textContent = `Zone ${zi + 1} · Row ${zi * ZONE_LEN}`; el.querySelector(".n").textContent = z.name; el.classList.add("show");
     [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.5, { type: "triangle", vol: 0.05, delay: i * 0.09 }));
   }
+  updateMissionToast(dt);
   if (zoneBannerT > 0) { zoneBannerT -= dt; if (zoneBannerT <= 0) $("zone").classList.remove("show"); }
 }
 
@@ -777,7 +798,7 @@ function hopTrail() {
   const pos = chick.position;
   for (let i = 0; i < 6; i++) {
     const col = t === "confetti" ? pick([0xff4f8b, 0x3ec6ff, 0xffe14d, 0x7dff7a]) : t;
-    const m = new THREE.Mesh(t === "confetti" ? new THREE.PlaneGeometry(0.08, 0.05) : sph(0.05, 6, 4),
+    const m = new THREE.Mesh(t === "confetti" ? geo("confetti", () => new THREE.PlaneGeometry(0.08, 0.05)) : sph(0.05, 6, 4),
       new THREE.MeshBasicMaterial({ color: LIN(col), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
     m.position.set(pos.x + rnd(-0.2, 0.2), pos.y + rnd(0.2, 0.6), pos.z + rnd(-0.15, 0.15)); m.rotation.set(rnd(0, 6), rnd(0, 6), 0); scene.add(m);
     fx.push({ m, v: new THREE.Vector3(rnd(-0.6, 0.6), rnd(0.4, 1.4), rnd(-0.6, 0.6)), life: 0.6, max: 0.6, spark: true });
@@ -887,7 +908,7 @@ function setBed(target, train) {
 // ================= world =================
 const CAR_COLORS = [0xc0392b, 0x2a6fdb, 0xe6b422, 0x6c3fa0, 0xd9731a, 0xeeeeee, 0x1f9d7a, 0x222428, 0x8a8f96];
 let rows, lastType, run, score, best = 0, state = "title", cam, P, started, idle, deadT, cause, parts, shake, camMode = 0;
-let wallet = 0, runCoins = 0;
+let wallet = 0, runCoins = 0, walletAtStart = 0;
 try { wallet = +localStorage.getItem("chickenCoins") || 0; } catch (e) {}
 let maxRow = 0, bonus = 0, slowmo = 0, kick = 0, streak = 0, lastHop = 0, plan = [], prevHaz = null, prevGrassFree = null, honkCd = 0;
 try { camMode = +localStorage.getItem("chickenCam") || 0; } catch (e) {}
@@ -977,6 +998,14 @@ function genRow(r) {
   return row;
 }
 
+function freeRow(row) {   // only row-owned data: models, props and cached materials are shared and stay
+  if (!row || !row.g) return;
+  scene.remove(row.g);
+  if (row.strip) row.strip.geometry.dispose();
+  if (row.lampMat) row.lampMat.dispose();
+  if (row.inst && row.inst.dispose) row.inst.dispose();
+  row.g = null; row.objs = []; row.coins = []; row.tall = null;
+}
 function buildRow(row) {
   const g = new THREE.Group(); g.position.z = -row.r * T; row.g = g; scene.add(g);
   const t = row.type;
@@ -985,7 +1014,7 @@ function buildRow(row) {
   else {
     add(g, groundGeo, mat.bank, 0, -0.502, 0, false);                       // soil block (visible at river banks)
     const kind = t === "grass" ? "grass" : t === "road" ? "road" : "rail";
-    add(g, stripGeo(row.r, kind), t === "grass" ? zoneGrass(z, row.r % 2) : t === "road" ? mat.road : mat.rail, 0, 0, 0, false);
+    row.strip = add(g, stripGeo(row.r, kind), t === "grass" ? zoneGrass(z, row.r % 2) : t === "road" ? mat.road : mat.rail, 0, 0, 0, false);
   }
   if (t === "road" && rows[row.r - 1] && rows[row.r - 1].type === "road") {
     const d = add(g, dashGeo, mat.dash, 0, 0.012, T / 2, false); d.renderOrder = 1;
@@ -1021,7 +1050,7 @@ function buildRow(row) {
     const sl = new THREE.InstancedMesh(bx(0.34, 0.1, 1.55), mat.sleeper, Math.floor(GW / 0.95));
     const mtx = new THREE.Matrix4();
     for (let i = 0; i < sl.count; i++) { mtx.makeTranslation(-GW / 2 + i * 0.95 + rnd(-0.03, 0.03), 0.05, 0); sl.setMatrixAt(i, mtx); }
-    sl.receiveShadow = true; sl.castShadow = true; g.add(sl);
+    sl.receiveShadow = true; sl.castShadow = true; g.add(sl); row.inst = sl;
     row.lampMat = STD({ color: 0x330000, emissive: 0xff1a0a, emissiveIntensity: 0 });
     for (const c of [-0.8, COLS + 0.8]) {
       const x = tileX(c);
@@ -1065,10 +1094,12 @@ function getRow(r) {
 }
 
 function reset() {
-  if (rows) for (const row of rows) if (row.g && row.g.parent) scene.remove(row.g);
-  for (const p of parts || []) scene.remove(p.m);
+  if (rows) for (const row of rows) freeRow(row);
+  for (const p of parts || []) { scene.remove(p.m); if (p.m.material && p.m.material.dispose) p.m.material.dispose(); }
+  for (const p of fx) { scene.remove(p.m); p.m.material.dispose(); } fx.length = 0;
   rows = []; lastType = null; run = 0; score = 0; started = false; idle = 0; deadT = 0; lowRow = 0;
-  runCoins = 0; $("coinN").textContent = wallet;
+  runCoins = 0; walletAtStart = wallet; $("coinN").textContent = wallet;
+  refillMissions(); showMissions(); mdoneQ.length = 0; mdoneT = 0; $("mdone").classList.remove("show");
   maxRow = 0; bonus = 0; slowmo = 0; kick = 0; streak = 0; plan = []; prevHaz = null; prevGrassFree = null;
   cause = ""; parts = []; shake = 0; cam = -2.4;
   curZone = ZONES[0]; zoneShown = 0; zoneBannerT = 0; $("zone").classList.remove("show"); updateAtmos(0, 0, true);
@@ -1083,7 +1114,7 @@ function reset() {
 
 // ================= input =================
 function startGame() {
-  if (state === "title") { if (browse) { browse = null; setSkin(skinId); } state = "play"; $("title").classList.add("hide"); $("hud").classList.remove("hide");
+  if (state === "title") { if (browse) { browse = null; setSkin(skinId); } $("missions").classList.add("hide"); state = "play"; $("title").classList.add("hide"); $("hud").classList.remove("hide");
     $("hint").classList.remove("hide"); setTimeout(() => $("hint").classList.add("fade"), 6000); }
 }
 let ready = false;
@@ -1165,7 +1196,8 @@ function renderHens() {
     const tag = x.id === skinId ? "In use" : own ? "Owned" : `${coinSvg(12)}${x.price}`;
     return `<div class="hen glass${x.id === b ? " sel" : ""}${own ? "" : " lock"}${x.id === skinId ? " eq" : ""}${freshHens.includes(x.id) ? " new" : ""}" data-id="${x.id}"><img src="${thumbs[x.id] || ""}" alt=""><div class="tag2">${tag}</div></div>`;
   }).join("");
-  $("henName").textContent = k.name; $("henDesc").textContent = k.desc;
+  $("henName").textContent = k.name;
+  $("henDesc").innerHTML = k.desc + (owned.includes(k.id) ? "" : ` <b style="color:var(--amber)">Preview only: unlock it to play as this hen.</b>`);
   const a = $("henAct"), own = owned.includes(k.id);
   if (k.id === skinId) { a.className = "on"; a.textContent = "In use"; a.disabled = true; }
   else if (own) { a.className = "use"; a.textContent = "Use this hen"; a.disabled = false; }
@@ -1176,8 +1208,9 @@ function henAction() {
   const k = SKINS.find(x => x.id === (browse || skinId));
   if (!owned.includes(k.id)) {
     if (wallet < k.price) return;
-    wallet -= k.price; owned.push(k.id);
-    try { localStorage.setItem("chickenCoins", wallet); localStorage.setItem("chickenHens", JSON.stringify(owned)); } catch (e) {}
+    owned.push(k.id);   // save the hen first, then charge, so a failure can never take coins without giving the hen
+    try { localStorage.setItem("chickenHens", JSON.stringify(owned)); } catch (e) {}
+    addCoins(-k.price);
     sfx.coin(5); const p = chick.position.clone(); p.y += 0.8; sparkle(p, 5);
   }
   skinId = k.id; browse = null; freshHens = freshHens.filter(x => x !== k.id);
@@ -1190,14 +1223,17 @@ function updateTitleBest() {
 }
 $("henStrip").addEventListener("pointerup", e => {
   const el = e.target.closest(".hen"); if (!el) return;
-  browse = el.dataset.id; setSkin(browse); renderHens();
+  const id = el.dataset.id;
+  if (owned.includes(id)) { browse = null; skinId = id; try { localStorage.setItem("chickenSkin", id); } catch (e) {} setSkin(id); }
+  else { browse = id; setSkin(id); }
+  renderHens();
 });
 for (const id of ["hens"]) { $(id).addEventListener("pointerdown", e => e.stopPropagation()); $(id).addEventListener("pointerup", e => e.stopPropagation()); }
 $("henAct").addEventListener("pointerup", e => { e.stopPropagation(); henAction(); });
 function toTitle() {
   if (state !== "over" || deadT < 0.9) return;
   reset(); state = "title"; camera.position.set(0, 2.2, 3.5); camX = 0;
-  $("over").classList.add("hide"); $("hud").classList.add("hide"); $("title").classList.remove("hide");
+  $("over").classList.add("hide"); $("hud").classList.add("hide"); $("title").classList.remove("hide"); $("missions").classList.remove("hide");
   renderHens();
 }
 function toggleCam() { camMode = (camMode + 1) % 2; try { localStorage.setItem("chickenCam", camMode); } catch (e) {} }
@@ -1206,10 +1242,11 @@ for (const [id, fn] of [["muteBtn", toggleMute], ["camBtn", toggleCam], ["startM
   el.addEventListener("pointerdown", e => e.stopPropagation());
   el.addEventListener("pointerup", e => { e.stopPropagation(); fn(); });
 }
-let sx = 0, sy = 0, down = false;
-addEventListener("pointerdown", e => { down = true; sx = e.clientX; sy = e.clientY; });
+let sx = 0, sy = 0, down = false, pid = null;
+addEventListener("pointerdown", e => { if (down) return; down = true; pid = e.pointerId; sx = e.clientX; sy = e.clientY; });
+addEventListener("pointercancel", e => { if (e.pointerId === pid) down = false; });
 addEventListener("pointerup", e => {
-  if (!down) return; down = false;
+  if (!down || e.pointerId !== pid) return; down = false;
   if (paused) return setPaused(false);
   const dx = e.clientX - sx, dy = e.clientY - sy;
   if (state === "over") return retry();
@@ -1234,25 +1271,94 @@ function tip(key) {
   tipsSeen[key] = 1; try { localStorage.setItem("chickenTips", JSON.stringify(tipsSeen)); } catch (e) {}
   const el = $("tip"); el.innerHTML = TIPS[key]; el.classList.add("show"); tipT = 4.5;
 }
-function collect(row, k) {
-  k.got = true; row.g.remove(k.m);
-  runCoins += k.v; wallet += k.v;
+function addCoins(n) {
+  wallet = Math.max(0, wallet + n);
   try { localStorage.setItem("chickenCoins", wallet); } catch (e) {}
-  const el = $("wallet"); $("coinN").textContent = wallet; el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
+  $("coinN").textContent = wallet;
+  if (state === "title") updateTitleBest();
+}
+// keep coins and hens in step when the game is open in two tabs
+addEventListener("storage", e => {
+  if (e.key === "chickenCoins") { wallet = +e.newValue || 0; $("coinN").textContent = wallet; if (state === "title") renderHens(); }
+  if (e.key === "chickenHens") { try { owned = JSON.parse(e.newValue || '["hen"]'); } catch (err) {} if (state === "title") renderHens(); }
+});
+function collect(row, k) {
+  k.got = true;
+  const pos = k.m.getWorldPosition(new THREE.Vector3()); row.g.remove(k.m);
+  runCoins += k.v; addCoins(k.v);
+  mprog("coins", k.v, true); mprog("coinsRun", runCoins); if (k.v > 1) mprog("big", 1, true);
+  const el = $("wallet"); el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
   sfx.coin(k.v);
-  const pos = k.m.getWorldPosition(new THREE.Vector3());
   sparkle(pos, k.v);
   if (k.v > 1) popup("+5 COINS");
 }
+// ================= missions: three at a time, each pays coins, the next one of a kind is harder =================
+const MTYPES = {
+  score:    { run: 1, text: n => `Score ${n} in one run`, ns: [15, 25, 40, 60, 80, 100, 130, 170, 220], pay: [10, 15, 25, 35, 50, 70, 90, 120, 160] },
+  coinsRun: { run: 1, text: n => `Collect ${n} coins in one run`, ns: [3, 6, 10, 15, 20, 30, 40], pay: [10, 15, 25, 35, 50, 75, 100] },
+  coins:    { text: n => `Collect ${n} coins`, ns: [15, 40, 80, 150, 300, 600], pay: [10, 20, 35, 60, 100, 160] },
+  close:    { text: n => `Get ${n} close calls`, ns: [3, 8, 15, 30, 50, 80, 120], pay: [10, 20, 30, 50, 75, 100, 140] },
+  trains:   { text: n => `Dodge ${n} train${n > 1 ? "s" : ""}`, ns: [1, 3, 6, 10, 20, 35], pay: [10, 20, 35, 55, 90, 140] },
+  logs:     { text: n => `Hop onto ${n} logs`, ns: [10, 30, 60, 120, 250, 500], pay: [10, 20, 35, 60, 100, 160] },
+  big:      { text: n => `Grab ${n} big 5-coin piece${n > 1 ? "s" : ""}`, ns: [1, 3, 6, 10, 20], pay: [15, 30, 50, 80, 130] },
+  zone:     { run: 1, text: n => `Reach ${ZONES[n % ZONES.length].name}${n >= ZONES.length ? " again" : ""}`, ns: [1, 2, 3, 4], pay: [20, 50, 100, 160] },
+};
+let missions = [], mSteps = {};
+try { missions = JSON.parse(localStorage.getItem("chickenMissions") || "[]"); mSteps = JSON.parse(localStorage.getItem("chickenMSteps") || "{}"); } catch (e) {}
+missions = missions.filter(m => MTYPES[m.type]);
+function saveMissions() { try { localStorage.setItem("chickenMissions", JSON.stringify(missions)); localStorage.setItem("chickenMSteps", JSON.stringify(mSteps)); } catch (e) {} }
+function newMission() {
+  const used = missions.map(m => m.type);
+  const open = Object.keys(MTYPES).filter(t => !used.includes(t) && (mSteps[t] || 0) < MTYPES[t].ns.length);
+  if (!open.length) return null;
+  // early on, prefer the easy kinds
+  const t = pick(open.filter(t => (mSteps[t] || 0) <= Math.min(...open.map(o => mSteps[o] || 0)) + 1));
+  const k = mSteps[t] || 0;
+  return { type: t, n: MTYPES[t].ns[k], pay: MTYPES[t].pay[k], prog: 0, done: false };
+}
+function refillMissions() {   // between runs: finished missions make way for the next ones
+  missions = missions.filter(m => !m.done);
+  for (const m of missions) if (MTYPES[m.type].run) m.prog = 0;
+  while (missions.length < 3) { const m = newMission(); if (!m) break; missions.push(m); }
+  saveMissions();
+}
+const mdoneQ = []; let mdoneT = 0;
+function mprog(type, v, add) {
+  for (const m of missions) {
+    if (m.type !== type || m.done) continue;
+    m.prog = add ? m.prog + v : Math.max(m.prog, v);
+    if (m.prog >= m.n) {
+      m.prog = m.n; m.done = true; mSteps[type] = (mSteps[type] || 0) + 1;
+      addCoins(m.pay); mdoneQ.push(m);
+    }
+  }
+  saveMissions();
+}
+function updateMissionToast(dt) {
+  if (mdoneT > 0) { mdoneT -= dt; if (mdoneT <= 0) $("mdone").classList.remove("show"); return; }
+  const m = mdoneQ.shift(); if (!m) return;
+  $("mdone").innerHTML = `<span class="ck">✓</span>${MTYPES[m.type].text(m.n)}<span class="mr">+${m.pay} ${coinSvg(14)}</span>`;
+  $("mdone").classList.add("show"); mdoneT = 2.8;
+  [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.22, { type: "triangle", vol: 0.06, delay: i * 0.07 }));
+}
+function missionHTML(title) {
+  return `<div class="mh"><span>${title}</span></div>` + (missions.map(m => {
+    const pct = Math.min(100, m.prog / m.n * 100);
+    const prog = MTYPES[m.type].run && !m.done ? "best this run: " + m.prog : `${m.prog} / ${m.n}`;
+    return `<div class="ms${m.done ? " done" : ""}"><div class="mt"><span>${m.done ? "✓ " : ""}${MTYPES[m.type].text(m.n)}</span><span class="mr">+${m.pay} ${coinSvg(12)}</span></div>` +
+      `<div class="mb"><i style="width:${pct}%"></i></div>${m.type === "zone" || m.done ? "" : `<div class="mp">${MTYPES[m.type].run ? `In one run` : `${m.prog} / ${m.n}`}</div>`}</div>`;
+  }).join("") || `<div class="mt">Every mission done. Legend.</div>`);
+}
+function showMissions() { $("missions").innerHTML = missionHTML("Missions"); }
 function setScore() {
-  score = maxRow + bonus; const el = $("score"); el.textContent = score;
+  score = maxRow + bonus; mprog("score", score); const el = $("score"); el.textContent = score;
   el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
 }
 function popup(text) {
   const el = document.createElement("div"); el.className = "pop"; el.textContent = text;
   document.body.appendChild(el); setTimeout(() => el.remove(), 1000);
 }
-function award(text, pts) { bonus += pts; setScore(); popup(`${text} +${pts}`); slowmo = 0.22; sfx.nearMiss(); }
+function award(text, pts) { mprog(text === "CLOSE CALL" ? "close" : "trains", 1, true); bonus += pts; setScore(); popup(`${text} +${pts}`); slowmo = 0.22; sfx.nearMiss(); }
 // hitboxes: hen occupies [x+0.24, x+0.76]; vehicles lose 7.5% at each end so a clipped bumper isn't a death
 const HEN_L = 0.24, HEN_R = 0.76;
 const carSpan = o => { const i = Math.min(0.28, o.w * 0.075); return [o.x + i, o.x + o.w - i]; };
@@ -1399,7 +1505,7 @@ function updateWorld(dt, time) {
     }
   }
   // recycle rows far behind
-  while (lowRow < Math.floor(cam) - 6) { const row = rows[lowRow]; if (row && row.g) scene.remove(row.g); lowRow++; }
+  while (lowRow < Math.floor(cam) - 6) { const row = rows[lowRow]; freeRow(row); rows[lowRow] = { type: row ? row.type : "grass", r: lowRow, objs: [], coins: [], trees: [] }; lowRow++; }
   waterTex.offset.x = (time * 0.03) % 1;
   if (state === "play") {
     let roads = 0; for (let r = P.row - 3; r <= P.row + 3; r++) if (rows[r] && rows[r].type === "road") roads++;
@@ -1421,7 +1527,7 @@ function update(dt, time) {
         P.land = 0.14; kick = 1;
         if (row.type === "river") {
           const lg = logUnder(row);
-          if (!lg) die("drown"); else { lg.dip = 0.12; sfx.land("log"); sfx.splash(false); }
+          if (!lg) die("drown"); else { lg.dip = 0.12; mprog("logs", 1, true); sfx.land("log"); sfx.splash(false); }
         } else { sfx.land(row.type); dust(chick.position, row.type); }
         if (P.q && P.alive) { const q = P.q; P.q = null; hop(q[0], q[1]); }
       }
@@ -1480,7 +1586,8 @@ function update(dt, time) {
       $("nextHen").innerHTML = !nx ? "Every hen unlocked. Legend." :
         wallet >= nx.price ? `You can unlock <b>${nx.name}</b> now! Tap <b>Hens</b>.` :
         `<b>${nx.price - wallet}</b> more coins to unlock <b>${nx.name}</b>`;
-      freshHens = SKINS.filter(x => !owned.includes(x.id) && wallet >= x.price && wallet - runCoins < x.price).map(x => x.id);
+      $("overMissions").innerHTML = missionHTML("Missions");
+      freshHens = SKINS.filter(x => !owned.includes(x.id) && wallet >= x.price && walletAtStart < x.price).map(x => x.id);
     }
   }
   $("best").textContent = "BEST " + Math.max(best, score);
@@ -1575,7 +1682,7 @@ function update(dt, time) {
   sky.position.copy(camera.position);
   sun.target.position.set(px, 0, -prow * T - 6);
   sun.position.copy(sun.target.position).add(SUN_OFF);
-  updateAtmos(dt, state === "title" ? 0 : Math.round(cam) + 4);
+  updateAtmos(dt, state === "title" ? 0 : Math.round(cam) + 4, false, state === "play" ? P.row : 0);
 }
 
 let camX = 0;
@@ -1634,12 +1741,13 @@ loadModels().then(() => {
   const b = $("startMsg"); b.disabled = false; b.textContent = "Play"; b.classList.add("pulse");
   $("loadbar").classList.add("hide");
   if (HEN) renderHens();
+  $("missions").classList.remove("hide");
   requestAnimationFrame(frame);
 });
 window.__game = { get state() { return state; }, get score() { return score; }, get paused() { return paused; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; },
   // test hook: advance the simulation by `sec` seconds at 60 fps (rAF is throttled in background tabs)
   tick(sec) { let t = performance.now() / 1000; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, t); updateFx(1 / 60); } clearView(); renderer.render(scene, camera); },
-  resume: () => setPaused(false), get P() { return P; }, get wallet() { return wallet; }, set wallet(v) { wallet = v; }, setSkin, renderHens, henAction, toTitle, get skin() { return skin.id; }, offs: () => [HAT_OFF, GLASS_OFF], get cam() { return cam; }, set cam(v) { cam = v; }, ZONES, getRow: r => getRow(r), set idle(v) { idle = v; } };
+  resume: () => setPaused(false), get P() { return P; }, get wallet() { return wallet; }, set wallet(v) { wallet = v; }, setSkin, renderHens, henAction, toTitle, get skin() { return skin.id; }, offs: () => [HAT_OFF, GLASS_OFF], get cam() { return cam; }, set cam(v) { cam = v; }, ZONES, getRow: r => getRow(r), set idle(v) { idle = v; }, get missions() { return missions; }, mprog };
 })();
 </script>
 </body>

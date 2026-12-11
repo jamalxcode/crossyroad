@@ -26,6 +26,7 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
 - **Don't stall:** if you wait too long, an eagle takes you. Its shadow circles in and the screen edges glow red first.
 - **Coins:** gold coins sit on the grass, ride on logs, and wait in traffic lanes and on the tracks. The risky spots hold big 5-coin pieces. Your coin total is kept between runs.
 - **Zones:** the world changes every 50 rows: Green Meadows, then Autumn Woods (falling leaves), Frozen North (snow, icy rivers), Dusk City (street lights, headlights, fireflies), then round again.
+- **Missions:** three at a time, shown on the title and game-over screens: score 40 in one run, dodge 3 trains, hop onto 30 logs, reach Frozen North, and so on. Each one pays coins, and the next mission of the same kind is harder.
 - **Hens:** spend coins on new looks from the strip on the title screen. Tap a hen to preview it on the stage.
 
   | Hen | Coins | Look |
@@ -41,7 +42,7 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
   Looks only: every hen plays the same.
 - **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
-Your best score, coins and hens are saved in the browser.
+Your best score, coins, hens and missions are saved in the browser.
 
 ## What's inside
 
