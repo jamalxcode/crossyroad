@@ -85,6 +85,8 @@ Then open http://localhost:8000. Opening `index.html` straight from disk won't l
 
 The game deploys from `main` with GitHub Pages and is served at the custom domain in `CNAME`.
 
+When a release changes anything in `models/`, `textures/`, `hdri/` or `lib/`, change `CACHE` at the top of `sw.js` too, so installed copies fetch the new files instead of mixing old assets with the new page.
+
 ## Credits
 
 All third-party assets are CC0 (public domain).
