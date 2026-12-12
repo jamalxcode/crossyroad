@@ -1,0 +1,12 @@
+{
+  "name": "chicken-cross",
+  "private": true,
+  "description": "A 3D road-crossing browser game: https://chicken.sala.company",
+  "scripts": {
+    "dev": "node tests/serve.mjs",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}

@@ -1,9 +1,13 @@
 // Chicken Cross service worker: the game works offline after the first visit.
 // Pages: network first (so updates show up straight away), cached copy when offline.
 // Models, textures and libraries: served from cache at once and refreshed in the background.
-const CACHE = "chicken-2026-12-12";   // change on every release that touches models, textures or lib/
+// V must match the ?v= on the scripts and stylesheet in index.html (a test checks this). Change it on every release:
+// installed copies then fetch the new code and assets instead of mixing old files with the new page.
+const V = "2026-12-12b";
+const CACHE = "chicken-" + V;
 const CORE = [
-  "./", "index.html", "manifest.webmanifest",
+  "./", "index.html", "manifest.webmanifest", `css/style.css?v=${V}`,
+  ...["engine", "models", "characters", "audio", "world", "ui", "game"].map(n => `js/${n}.js?v=${V}`),
   "lib/three.min.js", "lib/GLTFLoader.js", "lib/RGBELoader.js",
   "models/chicken/chicken.glb", "models/rail/log.glb", "models/rail/train.glb",
   "hdri/sky_1k.hdr", "hdri/sky_2k.jpg",
