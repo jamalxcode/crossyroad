@@ -1,0 +1,5 @@
+Rooster (animated) and Rabbit by Čestmír Dammer, CC0 (public domain).
+https://opengameart.org/content/rooster-animated
+https://opengameart.org/content/rabbit-0
+Rooster diffuse texture derived from photo documentation by Rick Hoppmann.
+Converted to glTF in Blender for this game (materials rebuilt, ambient occlusion baked into the rooster texture).

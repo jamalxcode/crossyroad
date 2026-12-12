@@ -71,6 +71,7 @@
   #nextHen{margin-top:16px;font:600 14px var(--text);color:rgba(255,255,255,.8)}#nextHen b{color:#ffc83d}
   .overBtns{margin-top:22px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
   .overBtns .ghostBtn{margin-left:0}
+  .hen .thumbWait{display:flex;align-items:center;justify-content:center;height:100%;font:700 11px var(--text);color:rgba(255,255,255,.55);text-align:center}
   .ghostBtn.daily{margin-left:0;padding:16px 22px}.ghostBtn[disabled]{opacity:.4;cursor:default}
   .ghostBtn.daily small{display:block;font:700 10px var(--text);letter-spacing:.1em;color:var(--amber);margin-top:3px}
   #dailyInfo{margin-top:14px;font:600 14px var(--text);color:rgba(255,255,255,.85)}#dailyInfo b{color:var(--amber)}
@@ -545,7 +546,8 @@ function loadModels() {
     L.load(`models/cars/${n}.glb`, g => { g.scene.userData.kind = n; CAR_MODELS[n] = prepVehicle(g.scene); res(); }, undefined, () => res()));
   lateCars = () => [...CARS, ...TRUCKS].filter(n => !FIRST_CARS.includes(n)).reduce((p, n) => p.then(() => loadCar(n)), Promise.resolve());
   const pending = [...FIRST_CARS.map(loadCar),
-    new Promise(res => L.load("models/chicken/chicken.glb", g => { HEN = g; res(); }, undefined, () => res())),
+    loadChar("hen"),
+    ...(() => { const m = (SKINS.find(x => x.id === skinId) || {}).model; return m ? [loadChar(m)] : []; })(),   // a saved rooster/rabbit is ready before Play
     ...["log", "train"].map(k => new Promise(res => L.load(`models/rail/${k}.glb`, g => {
       const s = g.scene; s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       RAIL[k] = s; RAIL[k + "Size"] = new THREE.Box3().setFromObject(s).getSize(new THREE.Vector3()); res();
@@ -721,30 +723,66 @@ function updateAtmos(dt, row, snap, henRow = 0) {
   if (zoneBannerT > 0) { zoneBannerT -= dt; if (zoneBannerT <= 0) $("zone").classList.remove("show"); }
 }
 
-// ================= glTF hen (Čestmír Dammer, CC0) =================
-let HEN = null, mixer = null, curAct = null;
-const acts = {};
-const HEN_YAW = Math.PI;   // model's head points +z; game forward is -z
-function installHen() {
-  const s = HEN.scene;
-  s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+// ================= characters: rigged glTF animals by Čestmír Dammer (CC0) =================
+// h: normalised height; yaw: turns the model's head (+z) to the game's forward (-z); walk: speed of the walk clip per hop
+const CHARS = {
+  hen: { file: "models/chicken/chicken.glb", h: 1.35, yaw: Math.PI, head: "Head", walk: 3.2 },
+  rooster: { file: "models/animals/rooster.glb", h: 1.6, yaw: Math.PI, walk: 2.6 },
+  rabbit: { file: "models/animals/rabbit.glb", h: 0.95, yaw: Math.PI, walk: 2.2 },
+};
+let mixer = null, curAct = null, acts = {}, curChar = null, crowT = 6;
+const charGltf = {}, charInst = {}, charLoading = {};
+function loadChar(id) {   // each model is fetched once, the first time it's needed
+  if (charGltf[id] || !CHARS[id] || !THREE.GLTFLoader) return Promise.resolve(charGltf[id] || null);
+  if (!charLoading[id]) charLoading[id] = new Promise(res => new THREE.GLTFLoader().load(CHARS[id].file,
+    g => { charGltf[id] = g; res(g); }, undefined, () => { delete charLoading[id]; res(null); }));   // failed: allow a retry later
+  return charLoading[id];
+}
+function buildChar(id) {
+  if (charInst[id]) return charInst[id];
+  const g = charGltf[id], C = CHARS[id]; if (!g) return null;
+  const s = g.scene;
+  s.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    if (o.material.transparent && o.material.map) {   // fur cards: cut-out alpha instead of sorted blending
+      o.material.transparent = false; o.material.depthWrite = true; o.material.alphaTest = 0.45; o.material.side = THREE.DoubleSide;
+    }
+  });
   const norm = new THREE.Group(); norm.add(s);
   norm.updateMatrixWorld(true);
   let box = new THREE.Box3().setFromObject(s);
-  s.scale.multiplyScalar(1.35 / box.getSize(new THREE.Vector3()).y);
+  s.scale.multiplyScalar(C.h / box.getSize(new THREE.Vector3()).y);
   norm.updateMatrixWorld(true);
   box = new THREE.Box3().setFromObject(s);
   const c = box.getCenter(new THREE.Vector3());
   s.position.x -= c.x; s.position.z -= c.z; s.position.y -= box.min.y;
-  norm.rotation.y = HEN_YAW;
+  norm.rotation.y = C.yaw;
   const wrap = new THREE.Group(); wrap.add(norm);
-  for (const ch of [...chick.children]) chick.remove(ch);
-  chick.add(wrap);
-  const d = () => new THREE.Object3D();
-  chick.userData = { body: wrap, wings: [d(), d()], head: d(), legs: [d(), d()] };
-  setupSkins(s);
-  mixer = new THREE.AnimationMixer(s);
-  for (const clip of HEN.animations) acts[clip.name] = mixer.clipAction(clip);
+  const mats = [];
+  s.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    if (/eye/i.test(o.material.name)) o.userData.isEye = true;
+    mats.push({ mesh: o, base: o.material.clone(), gray: id === "hen" && o.material.map ? grayMap(o.material.map) : null });
+  });
+  const mx = new THREE.AnimationMixer(s), a = {};
+  for (const clip of g.animations) a[clip.name] = mx.clipAction(clip);
+  return (charInst[id] = { id, wrap, mixer: mx, acts: a, mats, acc: null, head: C.head ? s.getObjectByName(C.head) : null });
+}
+function useChar(id) {   // swap the model inside the player object; false if it isn't loaded yet
+  if (curChar === id) return true;
+  const inst = buildChar(id); if (!inst) return false;
+  if (curChar && charInst[curChar]) chick.remove(charInst[curChar].wrap);
+  else for (const ch of [...chick.children]) chick.remove(ch);   // first install: drop the placeholder
+  chick.add(inst.wrap);
+  if (!chick.userData.wings) { const d = () => new THREE.Object3D(); chick.userData = { wings: [d(), d()], head: d(), legs: [d(), d()] }; }
+  chick.userData.body = inst.wrap;
+  if (inst.head && !inst.acc) inst.acc = makeAccessories(inst.head);
+  if (mixer) mixer.stopAllAction();
+  mixer = inst.mixer; acts = inst.acts; henMats = inst.mats; henAcc = inst.acc; curAct = null; curChar = id;
+  playAnim("Idle1"); mixer.update(0.01);
+  return true;
 }
 // ================= hens (unlockable looks, all on the same rigged model) =================
 const SKINS = [
@@ -753,7 +791,9 @@ const SKINS = [
   { id: "party", name: "Party Hen", price: 100, desc: "Never misses a celebration. Hat included.", hat: "party", trail: "confetti" },
   { id: "night", name: "Midnight", price: 200, desc: "Inky black with a blue sheen. Too cool to look at traffic.", gray: true, color: 0x252b3d, rough: 0.55, glasses: true },
   { id: "robo", name: "Robo Hen", price: 350, desc: "Polished chrome. Beeps when it hops, sparks when it lands.", gray: true, color: 0xd4dbe3, metal: 1, rough: 0.22, trail: 0xffa34a, beep: true },
+  { id: "rooster", name: "Rooster", price: 400, model: "rooster", desc: "The hen's loud cousin. Crows at sunrise, and at traffic." },
   { id: "ghost", name: "Ghost Hen", price: 600, desc: "See-through and softly glowing. Still very much squashable.", gray: true, color: 0xaeeaff, ghost: true, trail: 0x7fdcff },
+  { id: "rabbit", name: "Rabbit", price: 750, model: "rabbit", desc: "An honorary hen. Built for hopping, still bad at roads." },
   { id: "gold", name: "Golden Hen", price: 1000, desc: "Solid gold, with a crown. The richest hen on the road.", gray: true, color: 0xffcd52, metal: 1, rough: 0.2, hat: "crown", trail: 0xffd75e },
 ];
 let owned = ["hen"], skinId = "hen", skin = SKINS[0], henMats = null, henAcc = null;
@@ -810,11 +850,16 @@ function makeAccessories(headBone) {
 let HAT_OFF = [0, 0.11, -0.06], GLASS_OFF = [0, 0.04, -0.15];
 function setSkin(id) {
   const k = SKINS.find(x => x.id === id) || SKINS[0]; skin = k;
+  const model = k.model || "hen";
+  if (!useChar(model)) {   // not downloaded yet: fetch it, then show it if it's still the one picked
+    loadChar(model).then(g => { if (g && skin === k) { setSkin(k.id); if (state === "title") renderHens(); } });
+    useChar("hen");
+  }
   if (!henMats) return;
   for (const { mesh, base, gray } of henMats) {
     const m = mesh.material;
     if (mesh.userData.isEye) { m.opacity = k.ghost ? 0.5 : 1; m.transparent = !!k.ghost; continue; }
-    m.map = k.gray ? gray : base.map;
+    m.map = k.gray && gray ? gray : base.map;
     m.color.copy(k.color != null ? LIN(k.color) : base.color);
     m.metalness = k.metal != null ? k.metal : base.metalness;
     m.roughness = k.rough != null ? k.rough : base.roughness;
@@ -825,17 +870,6 @@ function setSkin(id) {
   }
   if (henAcc) { henAcc.party.visible = k.hat === "party"; henAcc.crown.visible = k.hat === "crown"; henAcc.glasses.visible = !!k.glasses; }
   chick.traverse(o => { if (o.isMesh) o.castShadow = !k.ghost || o.parent === chick; });
-}
-function setupSkins(s) {
-  henMats = [];
-  s.traverse(o => {
-    if (!o.isMesh) return;
-    o.material = o.material.clone();
-    if (/eye/i.test(o.material.name)) o.userData.isEye = true;
-    henMats.push({ mesh: o, base: o.material.clone(), gray: o.material.map ? grayMap(o.material.map) : null });
-  });
-  const head = s.getObjectByName("Head");
-  if (head) henAcc = makeAccessories(head);
 }
 function hopTrail() {
   const t = skin.trail; if (!t) return;
@@ -1255,7 +1289,10 @@ const ICON_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" str
 function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.9; $("muteBtn").innerHTML = muted ? ICON_OFF : ICON_ON; $("muteBtn").classList.toggle("off", muted); }
 // ---- hen picker (title screen) ----
 let thumbs = {}, browse = null, freshHens = [];
-function makeThumbs() {
+function makeThumbs(ids = SKINS.map(x => x.id)) {
+  ids = ids.filter(i => charGltf[(SKINS.find(x => x.id === i) || {}).model || "hen"]);
+  if (!ids.length) return;
+  const was = skin.id;
   const S = 160, rt = new THREE.WebGLRenderTarget(S, S); rt.texture.encoding = THREE.sRGBEncoding;
   const ts = new THREE.Scene(); ts.environment = scene.environment;
   ts.add(new THREE.HemisphereLight(0xffffff, 0x667788, 1.6));
@@ -1263,13 +1300,15 @@ function makeThumbs() {
   const cam2 = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
   const parent = chick.parent, pp = chick.position.clone(), pr = chick.rotation.y;
   ts.add(chick); chick.position.set(0, 0, 0); chick.rotation.y = -0.6;
-  if (mixer) { mixer.stopAllAction(); curAct = null; playAnim("Idle1"); mixer.update(0.01); }
-  cam2.position.set(0, 1.0, 2.55); cam2.lookAt(0, 0.74, 0);
+
   const buf = new Uint8Array(S * S * 4), c = document.createElement("canvas"); c.width = c.height = S;
   const cx = c.getContext("2d"), id = cx.createImageData(S, S);
   const tm = renderer.toneMapping;
-  for (const k of SKINS) {
+  for (const k of SKINS.filter(x => ids.includes(x.id))) {
     setSkin(k.id);
+    if (mixer) { mixer.stopAllAction(); curAct = null; playAnim("Idle1"); mixer.update(0.01); }
+    const h = CHARS[k.model || "hen"].h;
+    cam2.position.set(0, h * 0.74, 2.55 * h / 1.35); cam2.lookAt(0, h * 0.55, 0);
     renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(ts, cam2);
     renderer.readRenderTargetPixels(rt, 0, 0, S, S, buf);
     for (let y = 0; y < S; y++) id.data.set(buf.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
@@ -1277,26 +1316,30 @@ function makeThumbs() {
   }
   renderer.setRenderTarget(null); renderer.toneMapping = tm;
   parent.add(chick); chick.position.copy(pp); chick.rotation.y = pr; rt.dispose();
-  setSkin(skinId);
+  setSkin(was);
 }
 const coinSvg = n => `<svg class="coinIcon" viewBox="0 0 24 24" width="${n}" height="${n}"><circle cx="12" cy="12" r="10" fill="#ffc83d" stroke="#b07a0a" stroke-width="2"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#b07a0a" stroke-width="1.6"/></svg>`;
 function renderHens() {
   $("hens").classList.remove("hide");
+  const noThumb = SKINS.filter(x => !thumbs[x.id] && charGltf[x.model || "hen"]).map(x => x.id);
+  if (noThumb.length) makeThumbs(noThumb);
   const b = browse || skinId, k = SKINS.find(x => x.id === b);
   $("henStrip").innerHTML = SKINS.map(x => {
     const own = owned.includes(x.id);
     const tag = x.id === skinId ? "In use" : own ? "Owned" : `${coinSvg(12)}${x.price}`;
-    return `<div class="hen glass${x.id === b ? " sel" : ""}${own ? "" : " lock"}${x.id === skinId ? " eq" : ""}${freshHens.includes(x.id) ? " new" : ""}" data-id="${x.id}"><img src="${thumbs[x.id] || ""}" alt=""><div class="tag2">${tag}</div></div>`;
+    return `<div class="hen glass${x.id === b ? " sel" : ""}${own ? "" : " lock"}${x.id === skinId ? " eq" : ""}${freshHens.includes(x.id) ? " new" : ""}" data-id="${x.id}">${thumbs[x.id] ? `<img src="${thumbs[x.id]}" alt="">` : `<div class="thumbWait">${x.name}</div>`}<div class="tag2">${tag}</div></div>`;
   }).join("");
   $("henName").textContent = k.name;
-  $("henDesc").innerHTML = k.desc + (owned.includes(k.id) ? "" : ` <b style="color:var(--amber)">Preview only: unlock it to play as this hen.</b>`);
+  const loading = k.model && !charGltf[k.model] ? ` <b style="color:var(--amber)">Loading…</b>` : "";
+  $("henDesc").innerHTML = k.desc + loading + (owned.includes(k.id) ? "" : ` <b style="color:var(--amber)">Preview only: unlock it to play.</b>`);
   const a = $("henAct"), own = owned.includes(k.id);
   if (k.id === skinId) { a.className = "on"; a.textContent = "In use"; a.disabled = true; }
-  else if (own) { a.className = "use"; a.textContent = "Use this hen"; a.disabled = false; }
+  else if (own) { a.className = "use"; a.textContent = "Use this one"; a.disabled = false; }
   else { a.className = "buy"; a.innerHTML = wallet >= k.price ? `Unlock ${coinSvg(14)} ${k.price}` : `${coinSvg(14)} ${k.price - wallet} more`; a.disabled = wallet < k.price; }
   updateTitleBest();
 }
 function henAction() {
+  if (state !== "title") return;
   const k = SKINS.find(x => x.id === (browse || skinId));
   if (!owned.includes(k.id)) {
     if (wallet < k.price) return;
@@ -1314,7 +1357,7 @@ function updateTitleBest() {
   $("titleBest").innerHTML = (best ? `Best <b>${best}</b>` : "") + `<span style="margin-left:${best ? 18 : 0}px">${coinSvg(18)}<b>${wallet}</b></span>`;
 }
 $("henStrip").addEventListener("pointerup", e => {
-  const el = e.target.closest(".hen"); if (!el) return;
+  const el = e.target.closest(".hen"); if (!el || state !== "title") return;
   const id = el.dataset.id;
   if (owned.includes(id)) { browse = null; skinId = id; try { localStorage.setItem("chickenSkin", id); } catch (e) {} setSkin(id); }
   else { browse = id; setSkin(id); }
@@ -1756,7 +1799,8 @@ function update(dt, time) {
   if (mixer) {
     P.walk = Math.max(0, (P.walk || 0) - dt);
     if (!P.alive) playAnim("Dying", true, 1.6, 0.1);
-    else if (P.walk > 0) playAnim("Walk", false, 3.2, 0.08);
+    else if (P.walk > 0) playAnim("Walk", false, CHARS[curChar] ? CHARS[curChar].walk : 3.2, 0.08);
+    else if (acts.Crow && state === "title" && (crowT -= dt) < 0) { playAnim("Crow", true, 1, 0.3); if (crowT < -2.9) crowT = 7 + Math.random() * 6; }
     else if (state === "play" && idle > 2.5) playAnim("Eating", false, 1, 0.3);
     else playAnim("Idle1", false, 1, 0.25);
     mixer.update(dt);
@@ -1877,16 +1921,17 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 loadModels().then(() => {
-  if (HEN) { installHen(); makeThumbs(); }
+  if (charGltf.hen) { setSkin(skinId); makeThumbs(); }
   buildMeadow();
   reset(); ready = true;
   const b = $("startMsg"); b.disabled = false; b.textContent = "Play"; b.classList.add("pulse");
   $("dailyBtn").disabled = false; updateDailyBtn();
   $("loadbar").classList.add("hide");
-  if (HEN) renderHens();
+  if (charGltf.hen) renderHens();
   $("missions").classList.remove("hide");
   requestAnimationFrame(frame);
-  setTimeout(() => lateCars(), 1500);
+  // after the traffic, fetch the other animals so their shop pictures appear
+  setTimeout(() => lateCars().then(() => Promise.all(Object.keys(CHARS).map(loadChar))).then(() => { if (state === "title") renderHens(); }), 1500);
 });
 window.__game = { get state() { return state; }, get score() { return score; }, get paused() { return paused; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; },
   // test hook: advance the simulation by `sec` seconds at 60 fps (rAF is throttled in background tabs)

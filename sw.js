@@ -1,7 +1,7 @@
 // Chicken Cross service worker: the game works offline after the first visit.
 // Pages: network first (so updates show up straight away), cached copy when offline.
 // Models, textures and libraries: served from cache at once and refreshed in the background.
-const CACHE = "chicken-2026-12-11";   // change on every release that touches models, textures or lib/
+const CACHE = "chicken-2026-12-12";   // change on every release that touches models, textures or lib/
 const CORE = [
   "./", "index.html", "manifest.webmanifest",
   "lib/three.min.js", "lib/GLTFLoader.js", "lib/RGBELoader.js",

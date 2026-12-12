@@ -37,10 +37,12 @@ A 3D road-crossing game that runs in the browser. Guide one hen across highways,
   | Party Hen | 100 | Party hat, confetti |
   | Midnight | 200 | Black feathers, sunglasses |
   | Robo Hen | 350 | Chrome, beeps and sparks |
+  | Rooster | 400 | A real rooster, with its own walk and crow |
   | Ghost Hen | 600 | See-through and glowing |
+  | Rabbit | 750 | An honorary hen, with a running hop |
   | Golden Hen | 1000 | Solid gold with a crown |
 
-  Looks only: every hen plays the same.
+  Looks only: every character plays the same. The rooster and rabbit are separate animated models, downloaded only when someone picks or previews them.
 - **Daily run:** the **Daily #** button starts the course of the day, the same for every player. Your first daily run each day pays a streak bonus: 10 coins on day 1, up to 50 coins from day 5 on, as long as you don't skip a day.
 - **Close calls pay:** escape a lane just before a car arrives, or hop in right behind one, for a bonus point. Dodging a train is worth 3.
 
@@ -61,6 +63,7 @@ index.html          game: rendering, logic, UI
 lib/                three.js + GLTF/RGBE loaders
 models/cars/        traffic (glTF)
 models/chicken/     animated hen (idle, walk, eat, die)
+models/animals/     animated rooster and rabbit
 models/rail/        freight train and river logs
 models/scenery/     trees, shrubs, ferns, rocks, stumps, street lamps, hydrants
 textures/           grass, asphalt, gravel (colour, normal, roughness)
@@ -93,5 +96,6 @@ All third-party assets are CC0 (public domain).
 
 - **Vehicles:** [Mint](https://mint.gg/free-3d-models/category/cars). Decimated and re-textured in Blender. (`models/cars/`)
 - **Hen:** [Chicken (animated)](https://opengameart.org/content/chicken-animated) by Čestmír Dammer, with a texture derived from photos by Rick Hoppmann. Converted to glTF in Blender. (`models/chicken/`)
+- **Rooster and rabbit:** [Rooster (Animated)](https://opengameart.org/content/rooster-animated) and [Rabbit](https://opengameart.org/content/rabbit-0) by Čestmír Dammer, CC0. Materials rebuilt and converted to glTF in Blender. (`models/animals/`)
 - **Scenery, ground textures and sky:** [Poly Haven](https://polyhaven.com) photoscans and HDRI, decimated in Blender. (`models/scenery/`, `textures/`, `hdri/`)
 - **Train and logs:** modelled in Blender for this game with Poly Haven textures (pine bark, container side, rusty metal). (`models/rail/`)
