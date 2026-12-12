@@ -17,7 +17,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Chicken Cross">
-<link rel="stylesheet" href="css/style.css?v=2026-12-12d">
+<link rel="stylesheet" href="css/style.css?v=2026-12-12e">
 </head>
 <body>
 <div id="vignette"></div>
@@ -67,27 +67,40 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
 <script src="lib/RGBELoader.js"></script>
-<script src="js/engine.js?v=2026-12-12d"></script>
-<script src="js/models.js?v=2026-12-12d"></script>
-<script src="js/characters.js?v=2026-12-12d"></script>
-<script src="js/audio.js?v=2026-12-12d"></script>
-<script src="js/world.js?v=2026-12-12d"></script>
-<script src="js/ui.js?v=2026-12-12d"></script>
-<script src="js/game.js?v=2026-12-12d"></script>
+<script src="js/engine.js?v=2026-12-12e"></script>
+<script src="js/models.js?v=2026-12-12e"></script>
+<script src="js/characters.js?v=2026-12-12e"></script>
+<script src="js/audio.js?v=2026-12-12e"></script>
+<script src="js/world.js?v=2026-12-12e"></script>
+<script src="js/ui.js?v=2026-12-12e"></script>
+<script src="js/game.js?v=2026-12-12e"></script>
 <script>
   if ("serviceWorker" in navigator && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname))
     addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 </script>
-<!-- GoatCounter analytics (not loaded on localhost; paths are prefixed with the host so all *.sala.company apps share one dashboard) -->
+<!-- GoatCounter analytics → https://salacompany.goatcounter.com (paths are prefixed with the host so all *.sala.company apps share one dashboard).
+     A tiny built-in counter instead of gc.zgo.at/count.js: ad blockers often block that script host, and this needs no third-party code.
+     Skipped on localhost and in automated browsers. -->
 <script>
   (function () {
-    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
-    window.goatcounter = { endpoint: 'https://salacompany.goatcounter.com/count', path: function (p) { return location.host + p; } };
-    var s = document.createElement('script');
-    s.async = true;
-    s.src = 'https://gc.zgo.at/count.js';
-    s.setAttribute('data-goatcounter', 'https://salacompany.goatcounter.com/count');
-    document.body.appendChild(s);
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || navigator.webdriver) return;
+    var END = 'https://salacompany.goatcounter.com/count';
+    function count(v) {
+      v = v || {};
+      var q = {
+        p: v.path || location.host + location.pathname,
+        t: v.title || document.title,
+        r: v.event ? '' : document.referrer,
+        e: v.event ? 'true' : 'false',
+        s: [screen.width, screen.height, window.devicePixelRatio || 1].join(','),
+        rnd: Math.random().toString(36).slice(2)
+      };
+      var url = END + '?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&');
+      try { if (navigator.sendBeacon && navigator.sendBeacon(url)) return; } catch (e) {}
+      var img = new Image(); img.src = url;
+    }
+    window.goatcounter = { count: count };
+    count();   // the page view
   })();
 </script>
 </body>

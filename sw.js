@@ -3,7 +3,7 @@
 // Models, textures and libraries: served from cache at once and refreshed in the background.
 // V must match the ?v= on the scripts and stylesheet in index.html (a test checks this). Change it on every release:
 // installed copies then fetch the new code and assets instead of mixing old files with the new page.
-const V = "2026-12-12d";
+const V = "2026-12-12e";
 const CACHE = "chicken-" + V;
 const CORE = [
   "./", "index.html", "manifest.webmanifest", `css/style.css?v=${V}`,
