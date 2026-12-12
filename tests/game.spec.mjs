@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { openGame, game, courseSignature } from './helpers.mjs';
+import { openGame, game, courseSignature, settle } from './helpers.mjs';
 
 const tap = (page, id) => page.evaluate(id => document.getElementById(id).dispatchEvent(new PointerEvent('pointerup', { bubbles: true })), id);
 
@@ -23,6 +23,7 @@ test('loads, starts and plays a run to game over without errors', async ({ page 
 });
 
 test('daily course is identical across reloads and screen sizes, and differs from a normal run', async ({ browser }) => {
+  test.setTimeout(300_000);   // four full page loads
   const sigs = [];
   for (const viewport of [{ width: 1280, height: 720 }, { width: 375, height: 812 }, { width: 1280, height: 720 }]) {
     const page = await browser.newPage({ viewport });
@@ -63,7 +64,7 @@ test('a locked character can be previewed but not played', async ({ page }) => {
 });
 
 test('power-ups: shield absorbs one hit, magnet pulls coins, slow-mo slows traffic', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const errors = await openGame(page);
   await tap(page, 'startMsg');
   const r = await game(page, () => {
@@ -129,6 +130,7 @@ test('phone layout: title and game-over screens fit the width', async ({ browser
   await tap(page, 'startMsg');
   await game(page, () => { const g = window.__game; g.resume(); for (let i = 0; i < 300 && g.state === 'play'; i++) { g.idle = 99; g.tick(0.1); } g.tick(1.5); });
   await expect(page.locator('#over')).toBeVisible();
+  await settle(page);
   expect(await overflow()).toEqual([]);
   expect(errors).toEqual([]);
   await page.close();

@@ -9,8 +9,14 @@ export async function openGame(page, { storage } = {}) {
   await page.goto('/');
   await expect(page.locator('#startMsg')).toHaveText('Play', { timeout: 60_000 });
   await expect(page.locator('#startMsg')).toBeEnabled();
+  // the tests step the game with __game.tick(); the game's own 60 fps loop would only compete for the (software) GPU
+  await page.evaluate(() => window.__game.stopLoop());
   return errors;
 }
+
+// Wait for one-off CSS animations (e.g. the game-over title slamming in); looping ones are ignored.
+export const settle = page => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(a => a.effect && a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
 
 // Run game code through the test hook (window.__game) and return the result.
 export const game = (page, fn, arg) => page.evaluate(fn, arg);
