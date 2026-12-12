@@ -561,7 +561,7 @@ function buildMeadow() {
 updateTitleBest();
 let last = performance.now();
 let frameEma = 1 / 60, perfT = 0;
-let loopOff = false;   // tests stop the render loop and step the game themselves (__game.tick)
+let loopOff = false;   // tests stop the render loop and step the game themselves (__game.tick, which then skips drawing)
 function frame(now) {
   if (loopOff) return;
   const raw = Math.min((now - last) / 1000, 0.05); last = now;
@@ -592,5 +592,5 @@ loadModels().then(() => {
 addEventListener("visibilitychange", () => { if (!document.hidden && ready && state === "title") updateDailyBtn(); });
 window.__game = { get state() { return state; }, get score() { return score; }, get paused() { return paused; }, hop, setCam: m => camMode = m, chick, camera, THREE, get rows() { return rows; },
   // test hook: advance the simulation by `sec` seconds at 60 fps (rAF is throttled in background tabs)
-  tick(sec) { let t = performance.now() / 1000; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, t); updateFx(1 / 60); } clearView(); renderer.render(scene, camera); },
+  tick(sec) { let t = performance.now() / 1000; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, t); updateFx(1 / 60); } if (!loopOff) { clearView(); renderer.render(scene, camera); } },
   stopLoop: () => { loopOff = true; }, resume: () => setPaused(false), get P() { return P; }, get wallet() { return wallet; }, set wallet(v) { wallet = v; }, setSkin, renderHens, henAction, toTitle, get skin() { return skin.id; }, offs: () => [HAT_OFF, GLASS_OFF], get cam() { return cam; }, set cam(v) { cam = v; }, ZONES, getRow: r => getRow(r), set idle(v) { idle = v; }, get missions() { return missions; }, mprog, get powers() { return powers; }, grabPower, eagleStrike, get curChar() { return curChar; } };
